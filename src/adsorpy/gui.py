@@ -52,7 +52,7 @@ from pydantic import (
     PositiveInt,
     TypeAdapter,
     ValidationError,
-    with_config,
+    with_config, FilePath, NonNegativeFloat,
 )
 from pydantic_core import core_schema
 from PySide6.QtCore import (
@@ -188,8 +188,8 @@ class RunSimulationInput(TypedDict, total=False):
     timestep_limit: int
     site_x_coords: DistArray | None
     site_y_coords: DistArray | None
-    bounding_x_coord: float | None
-    bounding_y_coord: float | None
+    bounding_x_coord: NonNegativeFloat | None
+    bounding_y_coord: NonNegativeFloat | None
     sticking_probability: float | list[float] | DistArray
 
 
@@ -200,6 +200,78 @@ class BatchSimulationInput(RunSimulationInput, total=False):
 
 
 class FilePickerWidget(QWidget):
+    """Widget to help pick a file."""
+
+    def __init__(self, parent: QWidget | None = None, placeholder: str = "Select a file...") -> None:
+        """Initialise the file-picker widget.
+
+        :param parent: Parent widget.
+        :param placeholder: Placeholder text to display in the selector box.
+        """
+        super().__init__(parent)
+        self._settings = QSettings(type(self).__name__)
+        """Load the settings between sessions."""
+
+        # Layout
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+
+        self.line_edit = QLineEdit()
+        """Line edit to show the path and hold the actual value."""
+        self.line_edit.setPlaceholderText(placeholder)
+
+        # Browse button
+        self.browse_button = QPushButton("")
+        """Button to browse files."""
+        self.browse_button.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.FolderOpen))
+        self.browse_button.clicked.connect(self.open_file_dialog)
+
+        # Add to layout
+        layout.addWidget(self.line_edit)
+        layout.addWidget(self.browse_button)
+
+    @Slot(str)
+    def setText(self, value: str) -> None:  # noqa: N802
+        """Set the file path text.
+
+        :param value: The new file path text string.
+        """
+        self.line_edit.setText(value)
+
+    def _fetch_setting(self, name: str, default: T_inv, return_type: type[T_inv] | None = None) -> T_inv:
+        """Fetch settings by checking if they exist followed by their value.
+
+        :param name: The name of the setting to fetch.
+        :param default: The default value to return if the setting does not exist.
+        :param return_type: The default return type if the setting exists. If not given, type(default) is used.
+        :returns: The setting value if it exists, or else the default.
+        """
+        check_type = type(default) if return_type is None else return_type
+        return cast("T_inv", self._settings.value(name, defaultValue=default, type=check_type))
+
+    def open_file_dialog(self) -> None:
+        """Dialogue to display when selecting a file."""
+        # Native OS file dialogue
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            caption="Select File",
+            dir=self._fetch_setting("last_visited_directory", default=""),  # Start at current directory
+            filter="XYZ File (*.xyz)",
+        )
+        if file_path:
+            self.line_edit.setText(file_path)
+            self._settings.setValue("last_visited_directory", str(Path(file_path).parent))
+
+    def text(self) -> str:
+        """Get the text of the box being edited.
+
+        :return: Text of the box being edited.
+        """
+        return self.line_edit.text()
+
+
+class SurfaceFilePickerWidget(QWidget):
     """Widget to help pick a file."""
 
     def __init__(self, parent: QWidget | None = None, placeholder: str = "Select a file...") -> None:
@@ -529,12 +601,20 @@ class SurfaceParameters(TypedDict, total=False):
     :ivar site_count: Site count of the surface.
     :ivar lattice_a: Lattice spacing of the surface.
     :ivar seed: RNG seed.
+    :ivar site_x_coords: Custom x coordinates.
+    :ivar site_y_coords: Custom y coordinates.
+    :ivar bounding_x_coord: Bounding box y coordinate of custom surface.
+    :ivar bounding_y_coord: Bounding box y coordinate of custom surface.
     """
 
     lattice_type: SurfaceStrs
-    site_count: PositiveInt
+    site_count: PositiveInt | None
     lattice_a: PositiveFloat | None
     seed: int | None
+    site_x_coords: DistArray | None
+    site_y_coords: DistArray | None
+    bounding_x_coord: NonNegativeFloat | None
+    bounding_y_coord: NonNegativeFloat | None
 
 
 class MiscParameters(TypedDict):
@@ -2678,6 +2758,10 @@ class SurfaceGeneration(QWidget):
 
         self.stored_params = SurfaceParameters(**surf_params)
         self.state.surface_params = self.stored_params
+
+    def load_custom_surface_file(self):
+        """Load file with custom surface parameters."""
+        SurfaceFilePickerWidget
 
     def error(self, msg: str) -> None:
         """Handle the errors.

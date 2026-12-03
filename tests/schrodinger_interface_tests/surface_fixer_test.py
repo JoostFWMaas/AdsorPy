@@ -23,6 +23,7 @@ def run_transformer_pipeline(unit_points: CoordsArray, shear_factor: float, scal
     :param unit_points: Coordinate points set in the unit square.
     :param shear_factor: Shear factor to transform the unit square in the x-direction.
     :param scale_factor: Scale factor to transform the unit square in the x and y direction.
+    :param seed: Seed of the random number generator.
     :returns: True if there is no molecule overlap, False otherwise.
     """
     # Define a generic 1x1 box
@@ -106,7 +107,7 @@ def test_transformer_with_sheared_and_scaled_points(
     :param unit_points: Coordinate points set in the unit square.
     :param shear_factor: Shear factor to transform the unit square in the x-direction.
     :param scale_factor: Scale factor to transform the unit square in the x and y direction.
-    :param seed: Seed of the run_simulation function.
+    :param seed: Seed of the run_simulation random number generator (RNG).
     """
     # Run core logic utilising mapped spatial distribution points
     no_overlap = run_transformer_pipeline(unit_points, shear_factor, scale_factor, seed)

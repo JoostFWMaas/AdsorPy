@@ -80,6 +80,7 @@ gui-deps = [
     "h5py>=3.16.0",
     "seaborn>=0.13.2",
     "dask[distributed]>=2026.11.0",
+    "gemmi>=0.7.5",
 ]
 
 
