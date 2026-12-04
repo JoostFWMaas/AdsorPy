@@ -5,6 +5,8 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/). This pro
 
 ## [unreleased]
 ### Added
+- Add Schrödinger interface.
+- Add CIF parser. Custom surfaces are now supported when loaded as CIF file.
 ### Changed
 ### Fixed
 ### Removed

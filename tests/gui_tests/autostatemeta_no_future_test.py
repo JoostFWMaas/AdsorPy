@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: MIT
 """Test the AutoStateMeta class of the `gui.py` module without `from __future__ import annotations`."""
 
-
 from pathlib import Path
 
 from PySide6.QtCore import QObject

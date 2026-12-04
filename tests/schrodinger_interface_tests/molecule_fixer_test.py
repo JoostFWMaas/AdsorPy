@@ -11,7 +11,7 @@ import numpy as np
 import shapely
 from shapely import Polygon
 
-from adsorpy.scripts.schrodinger_interface import MoleculeParser
+from adsorpy.schrodinger_interface import MoleculeParser
 
 
 def test_molecule_parser(tmp_path: Path) -> None:

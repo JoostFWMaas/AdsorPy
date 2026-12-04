@@ -181,7 +181,7 @@ def run_simulation(  # noqa: PLR0913, PLR0917
     if custom_grid_flg:
         if TYPE_CHECKING:
             if site_x_coords is None or site_y_coords is None or bounding_x_coord is None or bounding_y_coord is None:
-                errmsg = "Site_x_coords, site_y_coords, bounding_x_coord, bounding_y_coord must be provided."
+                errmsg = "Params site_x_coords, site_y_coords, bounding_x_coord, bounding_y_coord must be provided."
                 raise TypeError(errmsg)
 
         surf.generate_custom_surface(site_x_coords, site_y_coords, bounding_x_coord, bounding_y_coord)
@@ -503,8 +503,8 @@ def _error_checker(
     boundary_condition: str | None = None,
     site_x_coords: DistArray | None = None,
     site_y_coords: DistArray | None = None,
-    bounding_x_coord: float | None = None,
-    bounding_y_coord: float | None = None,
+    bounding_x_coord: NonNegativeFloat | None = None,
+    bounding_y_coord: NonNegativeFloat | None = None,
 ) -> bool:
     """Check the errors. Returns bool denoting custom grid (False if grid is not custom).
 
@@ -639,17 +639,17 @@ def _select_and_run(
     return all_flux, phis
 
 
-def show_surface(
+def show_surface(  # noqa: PLR0917, PLR0913
     rsa_config: RsaConfig | None = None,
     lattice_type: SurfaceStrs = "triangular",
     site_count: int | None = None,
     lattice_a: float | None = None,
     # boundary_condition: str | None = None,
     seed: int | Generator | None = None,
-    # site_x_coords: DistArray | None = None,
-    # site_y_coords: DistArray | None = None,
-    # bounding_x_coord: float | None = None,
-    # bounding_y_coord: float | None = None,
+    site_x_coords: DistArray | list[float] | None = None,
+    site_y_coords: DistArray | list[float] | None = None,
+    bounding_x_coord: float | None = None,
+    bounding_y_coord: float | None = None,
     svg_flag: bool = False,
     filepath: str | Path | io.BytesIO = "",
     ax: Tax | None = None,
@@ -662,6 +662,10 @@ def show_surface(
     :param site_count: The site count along one axis. Optional. If None, defaults to the value in config.json.
     :param lattice_a: The lattice spacing in Angstrom. If None, defaults to the value in config.json.
     :param seed: The seed for the simulation. If None, takes the datetime in microseconds: YYYMMDDhhmmssuuuuuu.
+    :param site_x_coords: The site x coordinates for custom surfaces.
+    :param site_y_coords: The site y coordinates for custom surfaces.
+    :param bounding_x_coord: The bounding x coordinates for custom surfaces.
+    :param bounding_y_coord: The bounding y coordinates for custom surfaces.
     :param svg_flag: If True, show the simulation surface in SVG format.
     :param filepath: Where to save the file to.
     :param ax: Plot Axes. Ignored if svg_flag is True.
@@ -679,13 +683,20 @@ def show_surface(
     # results_folder = Path.cwd() / "Output" / f"{timestr}_RSA"
 
     surf = Surface(rsa_config, lattice_type=lattice_type, lattice_a=lattice_a, site_count=site_count)
-    surf.generate_grid()
+    if lattice_type != "custom":
+        surf.generate_grid()
+    else:
+        if site_x_coords is None or site_y_coords is None or bounding_x_coord is None or bounding_y_coord is None:
+            errmsg = "Params site_x_coords, site_y_coords, bounding_x_coord, bounding_y_coord must be provided."
+            raise TypeError(errmsg)
+
+        surf.generate_custom_surface(site_x_coords, site_y_coords, bounding_x_coord, bounding_y_coord)
 
     if svg_flag:
         surf.svgplot_surface_sites(filename=filepath, dark_mode_bool=dark_mode_bool)
     else:
         if isinstance(filepath, io.BytesIO):
-            errmsg: str = "Plotter does not accept 'io.BytesIO' as directory."
+            errmsg = "Plotter does not accept 'io.BytesIO' as directory."
             raise TypeError(errmsg)
         return cast("Tax", surf.plot_surface_sites("", filepath, ax))
     return ax

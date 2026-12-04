@@ -20,6 +20,8 @@ from collections import defaultdict
 from datetime import UTC, datetime  # For datetime stamping and seed generation.
 from typing import Unpack, get_args
 
+from adsorpy.cif_parser import make_unitcell_rectangular
+
 if sys.version_info >= (3, 12):
     from typing import TypedDict, override
 else:
@@ -47,6 +49,7 @@ import numpy as np
 from matplotlib import patches
 from pydantic import (
     ConfigDict,
+    NonNegativeFloat,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -91,6 +94,8 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -188,8 +193,8 @@ class RunSimulationInput(TypedDict, total=False):
     timestep_limit: int
     site_x_coords: DistArray | None
     site_y_coords: DistArray | None
-    bounding_x_coord: float | None
-    bounding_y_coord: float | None
+    bounding_x_coord: NonNegativeFloat | None
+    bounding_y_coord: NonNegativeFloat | None
     sticking_probability: float | list[float] | DistArray
 
 
@@ -202,15 +207,25 @@ class BatchSimulationInput(RunSimulationInput, total=False):
 class FilePickerWidget(QWidget):
     """Widget to help pick a file."""
 
-    def __init__(self, parent: QWidget | None = None, placeholder: str = "Select a file...") -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        placeholder: str = "Select a file...",
+        file_type: Literal["XYZ File (*.xyz)", "CIF File (*.cif)"] = "XYZ File (*.xyz)",
+    ) -> None:
         """Initialise the file-picker widget.
 
         :param parent: Parent widget.
         :param placeholder: Placeholder text to display in the selector box.
+        :param file_type: Type of file to pick from.
         """
         super().__init__(parent)
-        self._settings = QSettings(type(self).__name__)
+        parent_name = type(parent).__name__ if parent else "noParent"
+        self._settings = QSettings(f"{type(self).__name__}_{parent_name}")
         """Load the settings between sessions."""
+
+        self.file_type = file_type
+        """Type of file to pick from. Used as filter."""
 
         # Layout
         layout = QHBoxLayout(self)
@@ -257,7 +272,7 @@ class FilePickerWidget(QWidget):
             self,
             caption="Select File",
             dir=self._fetch_setting("last_visited_directory", default=""),  # Start at current directory
-            filter="XYZ File (*.xyz)",
+            filter=self.file_type,
         )
         if file_path:
             self.line_edit.setText(file_path)
@@ -529,12 +544,20 @@ class SurfaceParameters(TypedDict, total=False):
     :ivar site_count: Site count of the surface.
     :ivar lattice_a: Lattice spacing of the surface.
     :ivar seed: RNG seed.
+    :ivar site_x_coords: Custom x coordinates.
+    :ivar site_y_coords: Custom y coordinates.
+    :ivar bounding_x_coord: Bounding box y coordinate of custom surface.
+    :ivar bounding_y_coord: Bounding box y coordinate of custom surface.
     """
 
     lattice_type: SurfaceStrs
-    site_count: PositiveInt
+    site_count: PositiveInt | None
     lattice_a: PositiveFloat | None
     seed: int | None
+    site_x_coords: list[NonNegativeFloat] | None
+    site_y_coords: list[NonNegativeFloat] | None
+    bounding_x_coord: NonNegativeFloat | None
+    bounding_y_coord: NonNegativeFloat | None
 
 
 class MiscParameters(TypedDict):
@@ -841,8 +864,6 @@ class AutoStateMeta(type(QObject)):  # type: ignore[misc]
             raw_annotations = annotate(1)
 
         annotations = cast("dict[str, object]", raw_annotations or {})
-
-
 
         fields = {k: v for k, v in annotations.items() if k != "fields" and not k.startswith("_")}
 
@@ -2516,6 +2537,8 @@ class SurfaceGeneration(QWidget):
 
         self._init_validators()
 
+        self._custom_surface_params()
+
         # Initialise panels
         left_container = self._build_left_panel()
         scroll_area = self._init_svg_view()
@@ -2533,6 +2556,18 @@ class SurfaceGeneration(QWidget):
         # Clean up root assignment
         root_layout = QHBoxLayout(self)
         root_layout.addWidget(self.main_splitter)
+
+    def _custom_surface_params(self) -> None:
+        self.custom_x_coords: list[float] | None = None
+        """Custom x coordinates of the surface."""
+        self.custom_y_coords: list[float] | None = None
+        """Custom y coordinates of the surface."""
+        self.custom_x_bbox: float | None = None
+        """Bounding box x coordinate of the surface."""
+        self.custom_y_bbox: float | None = None
+        """Bounding box y coordinate of the surface."""
+        self.custom_flag: bool = False
+        """Flag denoting whether the surface is custom."""
 
     def _init_validators(self) -> None:
         """Instantiate validation models for text constraint processing."""
@@ -2658,15 +2693,27 @@ class SurfaceGeneration(QWidget):
 
         svg_buffer = io.BytesIO()
 
-        surf_params: SurfaceParameters = {
-            "lattice_a": lattice,
-            "lattice_type": lattice_type,
-            "seed": seed,
-            "site_count": self.surface_count,
-        }
+        surf_params = SurfaceParameters(
+            lattice_a = lattice,
+            lattice_type = lattice_type,
+            seed = seed,
+            site_count = self.surface_count,
+        )
+
+        if lattice_type == "custom":
+            self.load_custom_surface_file()
+            surf_params = SurfaceParameters(
+                lattice_type = lattice_type,
+                site_x_coords = self.custom_x_coords,
+                site_y_coords = self.custom_y_coords,
+                bounding_x_coord = self.custom_x_bbox,
+                bounding_y_coord = self.custom_y_bbox,
+            )
+
+        self.stored_params = surf_params
 
         show_surface(
-            **surf_params,
+            **self.stored_params,
             filepath=svg_buffer,
             svg_flag=True,
             dark_mode_bool=dark_mode_bool,
@@ -2676,8 +2723,23 @@ class SurfaceGeneration(QWidget):
         self.svg_widget.load(svg_data)
         self.svg_widget.renderer().setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
 
-        self.stored_params = SurfaceParameters(**surf_params)
         self.state.surface_params = self.stored_params
+
+    def load_custom_surface_file(self) -> None:
+        """Load file with custom surface parameters."""
+        dialogue = CustomSurfacePopup(self)
+        if dialogue.exec():
+            x_coords, y_coords, x_bbox, y_bbox = make_unitcell_rectangular(
+                Path(dialogue.file_input.text()),
+                dialogue.supercell_nums,
+                dialogue.atom_filter.text(),
+                dialogue.surface_thickness.value(),
+            )
+            self.custom_flag = True
+            self.custom_x_coords = x_coords
+            self.custom_y_coords = y_coords
+            self.custom_x_bbox = x_bbox
+            self.custom_y_bbox = y_bbox
 
     def error(self, msg: str) -> None:
         """Handle the errors.
@@ -2772,6 +2834,62 @@ class ReorderableListWidget(QListWidget):
         # If the position actually changed, emit the signal
         if old_row != new_row:
             self.itemsMoved.emit(old_row, new_row)
+
+
+class CustomSurfacePopup(QDialog):
+    """Generate a custom surface from a CIF file."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Inititalise the custom surface generation."""
+        super().__init__(parent)
+        self.setWindowTitle("Custom Surface Parameters")
+
+        layout = QVBoxLayout(self)
+        supercell_spinboxes_layout = QHBoxLayout()
+        self.supercell_nums: tuple[PositiveInt, PositiveInt, PositiveInt] = (1, 1, 1)
+        labels = ("xn=", "yn=", "zn=")
+
+        self.supercell_spinboxes = []
+        for ii, label in zip(self.supercell_nums, labels, strict=True):
+            sb = QSpinBox()
+            sb.setMinimum(1)
+            sb.setMaximum(999)
+            sb.setValue(ii)
+            sb.valueChanged.connect(self.update_supercell_nums)
+            text_label = QLabel(label)
+            supercell_spinboxes_layout.addWidget(text_label)
+            supercell_spinboxes_layout.addWidget(sb)
+            self.supercell_spinboxes.append(sb)
+
+        self.file_input = FilePickerWidget(parent=self, file_type="CIF File (*.cif)")
+        layout.addWidget(self.file_input)
+        layout.addLayout(supercell_spinboxes_layout)
+
+        atom_layout = QHBoxLayout()
+        atom_layout.addWidget(QLabel("Filter atoms:"))
+        self.atom_filter = QLineEdit()
+        atom_layout.addWidget(self.atom_filter)
+        layout.addLayout(atom_layout)
+
+        thickness_layout = QHBoxLayout()
+        thickness_layout.addWidget(QLabel("Surface thickness:"))
+        self.surface_thickness = QDoubleSpinBox()
+        self.surface_thickness.setValue(99)
+        thickness_layout.addWidget(self.surface_thickness)
+        layout.addLayout(thickness_layout)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def get_supercell_nums(self) -> tuple[int, int, int]:
+        """Return the current supercell values as a tuple."""
+        return cast("tuple[int, int, int]", tuple(sb.value() for sb in self.supercell_spinboxes))
+
+    def update_supercell_nums(self) -> None:
+        """Update the stored supercell tuple when a spinbox changes."""
+        self.supercell_nums = self.get_supercell_nums()
 
 
 def _make_horizontal_line() -> QFrame:

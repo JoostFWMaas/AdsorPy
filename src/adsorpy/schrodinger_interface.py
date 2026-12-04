@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Self, cast
+from typing import TYPE_CHECKING, Annotated, Self, cast
 
 import numpy as np
 import shapely
@@ -19,6 +19,9 @@ from pydantic import (
     validate_call,
 )
 from shapely import MultiPoint, Polygon
+
+if TYPE_CHECKING:
+    from adsorpy.types import BoolArray
 
 Point2D = Annotated[list[FiniteFloat], Field(min_length=2, max_length=2)]
 
@@ -62,7 +65,7 @@ class MoleculeParser(RootModel[dict[str, list[Point2D]]]):
         return cls.model_validate(raw_data, context={"ratio": ratio})
 
     @model_validator(mode="after")
-    def generate_polygons(self, info: ValidationInfo) -> Self:
+    def generate_polygons(self, info: ValidationInfo) -> Self:  # type: ignore[explicit-any]  # FIXME: ValidationInfo?
         """Convert structural coordinate maps into repaired Shapely Polygons."""
         context: dict[str, float] = info.context or {}
         ratio = context.get("ratio", 0.05)
@@ -101,7 +104,7 @@ class ParallelogramSurfaceTransformer:
         self.rectangle_poly = shapely.box(0.0, 0.0, self.box_width, self.box_height)
 
         # This state tracking mask ensures exact index mapping on reversal
-        self._was_shifted_mask: np.ndarray | None = None
+        self._was_shifted_mask: BoolArray | None = None
 
     def forward_points(self, multipoint_src: MultiPoint) -> tuple[Polygon, MultiPoint]:
         """Transform points into the rectangle and record which indices moved.
