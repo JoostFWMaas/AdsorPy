@@ -639,15 +639,15 @@ def _select_and_run(
     return all_flux, phis
 
 
-def show_surface(
+def show_surface(  # noqa: PLR0917, PLR0913
     rsa_config: RsaConfig | None = None,
     lattice_type: SurfaceStrs = "triangular",
     site_count: int | None = None,
     lattice_a: float | None = None,
     # boundary_condition: str | None = None,
     seed: int | Generator | None = None,
-    site_x_coords: DistArray | None = None,
-    site_y_coords: DistArray | None = None,
+    site_x_coords: DistArray | list[float] | None = None,
+    site_y_coords: DistArray | list[float] | None = None,
     bounding_x_coord: float | None = None,
     bounding_y_coord: float | None = None,
     svg_flag: bool = False,
@@ -696,7 +696,7 @@ def show_surface(
         surf.svgplot_surface_sites(filename=filepath, dark_mode_bool=dark_mode_bool)
     else:
         if isinstance(filepath, io.BytesIO):
-            errmsg: str = "Plotter does not accept 'io.BytesIO' as directory."
+            errmsg = "Plotter does not accept 'io.BytesIO' as directory."
             raise TypeError(errmsg)
         return cast("Tax", surf.plot_surface_sites("", filepath, ax))
     return ax

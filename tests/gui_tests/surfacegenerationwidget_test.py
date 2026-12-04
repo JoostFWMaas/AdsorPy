@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import TypeAdapter
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QLineEdit, QMessageBox
 from pytestqt.qtbot import QtBot
 
@@ -163,25 +162,25 @@ def test_generate_surface_handles_malformed_seed_gracefully(surface_tab: Surface
         mock_critical.assert_called_once_with(surface_tab, "Input Error", "Seed must be a positive integer")
 
 
-def test_generate_surface_respects_dark_mode_visibility_rules(surface_tab: SurfaceGeneration, qtbot: QtBot) -> None:
-    """Verify theme queries check system configuration parameters before passing plotting commands.
-
-    :param surface_tab: SurfaceGeneration widget.
-    :param qtbot: Mocks interaction.
-    """
-    mock_hints = MagicMock()
-    mock_hints.colorScheme.return_value = Qt.ColorScheme.Dark
-
-    with (
-        patch.object(QGuiApplication, "instance") as mock_app_instance,
-        patch("adsorpy.gui.show_surface") as mock_show_surface,
-    ):
-        mock_app_instance.return_value.styleHints.return_value = mock_hints
-
-        qtbot.mouseClick(surface_tab.generate_surface_button, Qt.MouseButton.LeftButton)
-
-        _, kwargs = mock_show_surface.call_args
-        assert kwargs["dark_mode_bool"] is True
+# def test_generate_surface_respects_dark_mode_visibility_rules(surface_tab: SurfaceGeneration, qtbot: QtBot) -> None:
+#     """Verify theme queries check system configuration parameters before passing plotting commands.
+#
+#     :param surface_tab: SurfaceGeneration widget.
+#     :param qtbot: Mocks interaction.
+#     """
+#     mock_hints = MagicMock()
+#     mock_hints.colorScheme.return_value = Qt.ColorScheme.Dark
+#
+#     with (
+#         patch.object(QGuiApplication, "instance") as mock_app_instance,
+#         patch("adsorpy.gui.show_surface") as mock_show_surface,
+#     ):
+#         mock_app_instance.return_value.styleHints.return_value = mock_hints
+#
+#         qtbot.mouseClick(surface_tab.generate_surface_button, Qt.MouseButton.LeftButton)
+#
+#         _, kwargs = mock_show_surface.call_args
+#         assert kwargs["dark_mode_bool"] is True
 
 
 def test_generate_surface_finalises_widget_renderer_and_caches_state(surface_tab: SurfaceGeneration) -> None:

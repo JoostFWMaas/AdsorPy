@@ -13,7 +13,7 @@ from shapely import MultiPoint
 from shapely.affinity import scale, skew, translate
 
 from adsorpy.run_simulation import run_simulation
-from adsorpy.scripts.schrodinger_interface import ParallelogramSurfaceTransformer
+from adsorpy.schrodinger_interface import ParallelogramSurfaceTransformer
 from adsorpy.types import CoordsArray
 
 
