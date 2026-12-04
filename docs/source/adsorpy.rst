@@ -12,15 +12,15 @@ Submodules
 .. toctree::
    :maxdepth: 4
 
-    adsorpy.cif_parser
-    adsorpy.gui
-    adsorpy.molecule_lib
-    adsorpy.randomsequentialadsorption
-    adsorpy.rsa_calculator
-    adsorpy.rsa_config
-    adsorpy.run_simulation
-    adsorpy.schrodinger_interface
-    adsorpy.types
+   adsorpy.cif_parser
+   adsorpy.gui
+   adsorpy.molecule_lib
+   adsorpy.randomsequentialadsorption
+   adsorpy.rsa_calculator
+   adsorpy.rsa_config
+   adsorpy.run_simulation
+   adsorpy.schrodinger_interface
+   adsorpy.types
 
 Project links
 =============
