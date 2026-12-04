@@ -5,7 +5,13 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/). This pro
 
 ## [unreleased]
 ### Added
-- Add Schrödinger interface.
+### Changed
+### Fixed
+### Removed
+
+## 1.3.6 - 2026-12-04
+### Added
+- Add Schrödinger interface to turn parallelogram surfaces into rectangular surfaces, preserving relative coordinates of sites.
 - Add CIF parser. Custom surfaces are now supported when loaded as CIF file.
 ### Changed
 ### Fixed
