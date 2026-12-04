@@ -1,4 +1,4 @@
-adsorpy.cif_parser module
+adsorpy.cif\_parser module
 =========================
 
 .. automodule:: adsorpy.cif_parser
