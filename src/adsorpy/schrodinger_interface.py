@@ -84,7 +84,29 @@ class MoleculeParser(RootModel[dict[str, list[Point2D]]]):
 
 
 class ParallelogramSurfaceTransformer:
-    """Transform a parallelogram surface into a rectangle surface while preserving relative coordinates of points."""
+    """Transform a parallelogram surface into a rectangle surface while preserving relative coordinates of points.
+
+    :ivar original_poly: original surface parallelogram polygon.
+    :ivar cut_x: x coordinate position where the cut is made to turn the parallelogram into a rectangle.
+    :ivar cut_width: width of the cut in the rectangle.
+    :ivar box_width: width of the box (parallelogram minus the cut).
+    :ivar box_height: height of the box.
+    :ivar shift_vector: vector by which to shift the surface to start on the origin.
+    :ivar rectangle_poly: polygon of the surface rectangle after transformation.
+    :ivar _was_shifted_mask: array denoting whether sites were shifted by the transformation.
+    """
+
+    __slots__ = (
+        "_was_shifted_mask",
+        "box_height",
+        "box_width",
+        "cut_width",
+        "cut_x",
+        "origin_offset",
+        "original_poly",
+        "rectangle_poly",
+        "shift_vector",
+    )
 
     def __init__(self, surface_parallelogram: Polygon) -> None:
         """Initialise the parallelogram to rectangle transformer.
@@ -114,7 +136,7 @@ class ParallelogramSurfaceTransformer:
             1) Surface rectangle polygon.
             2) Transformed MultiPoint object.
         """
-        pt_coords = np.array([pt.coords[0] for pt in multipoint_src.geoms])
+        pt_coords = shapely.get_coordinates(multipoint_src)
 
         # Track exactly which point coordinates were on the left side of the cut line.
         self._was_shifted_mask = pt_coords[:, 0] > self.cut_x
