@@ -18,15 +18,7 @@ import webbrowser
 import zipfile
 from collections import defaultdict
 from datetime import UTC, datetime  # For datetime stamping and seed generation.
-from typing import Unpack, get_args
-
-from adsorpy.cif_parser import make_unitcell_rectangular
-
-if sys.version_info >= (3, 12):
-    from typing import TypedDict, override
-else:
-    from typing_extensions import TypedDict, override
-
+from importlib.metadata import version
 from itertools import count
 from pathlib import Path
 from typing import (
@@ -38,7 +30,9 @@ from typing import (
     TypeAlias,
     TypeGuard,
     TypeVar,
+    Unpack,
     cast,
+    get_args,
     get_origin,
     get_type_hints,
 )
@@ -123,6 +117,11 @@ from shapely import Polygon, from_geojson
 from shapely.geometry import mapping
 from shiboken6 import Shiboken
 
+if sys.version_info >= (3, 12):
+    from typing import TypedDict, override
+else:
+    from typing_extensions import TypedDict, override
+
 try:
     import h5py
     import pandas as pd
@@ -137,7 +136,8 @@ except ImportError as e:
     print(f"Details: {e}", file=sys.stderr)
     raise
 
-from adsorpy import __version__, molecule_lib
+from adsorpy import molecule_lib
+from adsorpy.cif_parser import make_unitcell_rectangular
 from adsorpy.run_simulation import run_simulation, show_surface
 from adsorpy.types import SurfaceStrs
 
@@ -1116,7 +1116,7 @@ class AdsorpyGUI(QMainWindow):
             return
 
         combined_data = {
-            "adsorpy_version": __version__,
+            "adsorpy_version": version("adsorpy"),
             "miscellaneous_parameters": misc_dump,
             "surface_parameters": surf_dump,
             "molecule_parameters": mol_dump,
@@ -2694,20 +2694,20 @@ class SurfaceGeneration(QWidget):
         svg_buffer = io.BytesIO()
 
         surf_params = SurfaceParameters(
-            lattice_a = lattice,
-            lattice_type = lattice_type,
-            seed = seed,
-            site_count = self.surface_count,
+            lattice_a=lattice,
+            lattice_type=lattice_type,
+            seed=seed,
+            site_count=self.surface_count,
         )
 
         if lattice_type == "custom":
             self.load_custom_surface_file()
             surf_params = SurfaceParameters(
-                lattice_type = lattice_type,
-                site_x_coords = self.custom_x_coords,
-                site_y_coords = self.custom_y_coords,
-                bounding_x_coord = self.custom_x_bbox,
-                bounding_y_coord = self.custom_y_bbox,
+                lattice_type=lattice_type,
+                site_x_coords=self.custom_x_coords,
+                site_y_coords=self.custom_y_coords,
+                bounding_x_coord=self.custom_x_bbox,
+                bounding_y_coord=self.custom_y_bbox,
             )
 
         self.stored_params = surf_params

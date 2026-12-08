@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 Contributors to the AdsorPy project.
 # SPDX-License-Identifier: MIT
 """CIF surface importer and parser."""
+
 from typing import cast
 
 import gemmi
@@ -19,7 +20,9 @@ def parse_cif_supercell(
     delete_atoms: list[str] | str | None = None,
     surface_thickness: float | None = None,
 ) -> tuple[
-    Polygon, list[dict[str, str | float | tuple[int, int, int]]], dict[str, str | float | tuple[int, int, int] | None],
+    Polygon,
+    list[dict[str, str | float | tuple[int, int, int]]],
+    dict[str, str | float | tuple[int, int, int] | None],
 ]:
     """Parse a CIF file to extract cell and site information.
 

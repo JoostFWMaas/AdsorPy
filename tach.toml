@@ -1,7 +1,14 @@
 ignore_type_checking_imports = true
 forbid_circular_dependencies = true
+layers_explicit_depends_on = true
 exact = true
 interfaces = []
+layers = [
+    "ui",
+    "application",
+    "domain",
+    "core"
+]
 exclude = [
     "**/__pycache__",
     "**/*.egg-info",
@@ -15,28 +22,45 @@ source_roots = [
 
 [[modules]]
 path = "adsorpy.rsa_calculator"
+layer = "core"
 depends_on = []
 
 [[modules]]
 path = "adsorpy.randomsequentialadsorption"
-depends_on = ["adsorpy.rsa_calculator", "adsorpy.types"]
+layer = "domain"
+depends_on = ["adsorpy.rsa_calculator"]
 
 [[modules]]
 path = "adsorpy.rsa_config"
-depends_on = ["adsorpy.types"]
+layer = "domain"
+depends_on = []
 
 [[modules]]
 path = "adsorpy.molecule_lib"
+layer = "core"
 depends_on = []
 
 [[modules]]
 path = "adsorpy.run_simulation"
+layer = "application"
 depends_on = ["adsorpy.randomsequentialadsorption", "adsorpy.molecule_lib", "adsorpy.rsa_config"]
 
 [[modules]]
 path = "adsorpy.gui"
-depends_on = ["adsorpy.run_simulation", "adsorpy.molecule_lib", "adsorpy.types"]
+layer = "ui"
+depends_on = ["adsorpy.molecule_lib", "adsorpy.run_simulation", "adsorpy.cif_parser"]
 
 [[modules]]
 path = "adsorpy.types"
+utility = true
+depends_on = []
+
+[[modules]]
+path = "adsorpy.cif_parser"
+layer = "core"
+depends_on = ["adsorpy.schrodinger_interface"]
+
+[[modules]]
+path = "adsorpy.schrodinger_interface"
+layer = "core"
 depends_on = []
