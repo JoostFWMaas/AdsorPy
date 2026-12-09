@@ -483,7 +483,7 @@ jobs:
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
           TARGET_FILE: dist/${{ matrix.filename }}
         run: |
-          uv sync --frozen --group dev-misc --no-default-groups --no-install-project .venv/bin/python - <<'EOF'
+          uv run --frozen --only-group dev-misc python - <<'EOF'
           import os
           from pathlib import Path
           from pypi_attestations import Attestation
