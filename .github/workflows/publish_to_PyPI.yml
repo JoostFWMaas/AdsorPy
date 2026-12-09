@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: "uv.lock"
 
@@ -98,7 +98,7 @@ jobs:
           arch: ${{ matrix.msvc_arch }}
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_PLATFORM: ${{ matrix.platform || 'auto' }}
           CIBW_ARCHS: ${{ matrix.os == 'windows-intel' && 'AMD64' || 'auto' }}
@@ -119,6 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       hashes: ${{ steps.hash.outputs.hashes }}
+      dist-files: ${{ steps.list-files.outputs.files }}
 
     permissions:
       contents: read
@@ -139,7 +140,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: "uv.lock"
           python-version: "3.14"
@@ -187,7 +188,7 @@ jobs:
         run: mkdir dist
 
       - name: Download all compiled matrix wheels
-        uses: actions/download-artifact@v4.3.0
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: cython-wheels-*
           path: dist
@@ -319,32 +320,17 @@ jobs:
           subject-path: 'dist/*'
           sbom-path: 'sbom.cdx.json'
 
-      - name: Generate PEP 740 SLSA attestations
+      - name: List distribution files for per-file attestation
+        id: list-files
         run: |
-          set -euo pipefail
-          .venv/bin/python - <<'EOF'
-          from pathlib import Path
-          from pypi_attestations import Attestation, Distribution
-          from sigstore.models import ClientTrustConfig
-          from sigstore.oidc import IdentityToken, detect_credential
-          from sigstore.sign import SigningContext
+          FILES_JSON=$(find dist -maxdepth 1 -type f -regextype posix-extended -regex '.*\.(whl|tar\.gz)$' -printf '%f\n' | jq -R -s -c 'split("\n")[:-1]')
+          echo "files=$FILES_JSON" >> "$GITHUB_OUTPUT"
 
-          credential = detect_credential()
-          if not credential:
-              raise RuntimeError("Failed to detect GitHub Actions OIDC credential")
-
-          identity = IdentityToken(credential)
-          trust_config = ClientTrustConfig.production()
-          signing_ctx = SigningContext.from_trust_config(trust_config)
-
-          with signing_ctx.signer(identity, cache=True) as signer:
-              for artifact in sorted(Path("dist").glob("*.whl")) + sorted(Path("dist").glob("*.tar.gz")):
-                  dist = Distribution.from_file(artifact)
-                  attestation = Attestation.sign(signer, dist)
-                  out_file = artifact.with_name(f"{artifact.name}.slsa.attestation")
-                  out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
-                  print(f"✅ Created PEP 740 attestation: {out_file}")
-          EOF
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-dist-packages
+          path: dist/
 
       - name: Generate final SHA256SUMS
         run: |
@@ -377,11 +363,11 @@ jobs:
       # ---------------------------------------------------------------------
       # UPLOAD STAGING ENVIRONMENT ARTIFACTS
       # ---------------------------------------------------------------------
-      - name: Upload dist artifacts
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: python-dist-packages
-          path: dist/
+#      - name: Upload dist artifacts
+#        uses: actions/upload-artifact@v7.0.2
+#        with:
+#          name: python-dist-packages
+#          path: dist/
 
       - name: Upload checksum manifest file
         uses: actions/upload-artifact@v7.0.2
@@ -454,12 +440,79 @@ jobs:
 #          set -euo pipefail
 #          exit 1
 
+  attest-slsa:
+    name: SLSA3 Attest (${{ matrix.filename }})
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        filename: ${{ fromJSON(needs.build.outputs.dist-files) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: "uv.lock"
+
+      - name: Download single distribution file
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: python-dist-packages
+          pattern: ${{ matrix.filename }}
+          path: dist
+
+      - name: Generate single-subject SLSA3 provenance
+        id: attest
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: dist/${{ matrix.filename }}
+
+      - name: Convert Sigstore bundle to PEP 740 format
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          TARGET_FILE: dist/${{ matrix.filename }}
+        run: |
+          uv sync --frozen --group dev-misc --no-default-groups --no-install-project .venv/bin/python - <<'EOF'
+          import os
+          from pathlib import Path
+          from pypi_attestations import Attestation
+          from sigstore.models import Bundle
+
+          bundle_path = Path(os.environ["BUNDLE_PATH"])
+          target_file = Path(os.environ["TARGET_FILE"])
+
+          bundle = Bundle.from_json(bundle_path.read_text(encoding="utf-8"))
+          attestation = Attestation.from_bundle(bundle)
+
+          out_file = target_file.with_name(f"{target_file.name}.slsa.attestation")
+          out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
+          print(f"✅ Converted PEP 740 SLSA attestation: {out_file}")
+          EOF
+
+      - name: Upload PEP 740 SLSA attestation
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: slsa-attestation-${{ matrix.filename }}
+          path: dist/${{ matrix.filename }}.slsa.attestation
+
+
   # =========================================================================
   # 3. STAGING DEPLOYMENT: Submits targets to TestPyPI
   # =========================================================================
   publish-testpypi:
     name: publish to TestPyPI
-    needs: build
+    needs: [build, attest-slsa]
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -474,12 +527,19 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: python-dist-packages
           path: dist
 
-      - uses: actions/download-artifact@v4.3.0
+      - name: Download all per-file SLSA attestations
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: slsa-attestation-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: release-checksums
           path: .
@@ -512,7 +572,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
           version-file: "uv.lock"
@@ -563,12 +623,19 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: python-dist-packages
           path: dist
 
-      - uses: actions/download-artifact@v4.3.0
+      - name: Download all per-file SLSA attestations
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: slsa-attestation-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: release-checksums
           path: .
@@ -602,17 +669,17 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: python-dist-packages
           path: release-assets/dist
 
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: release-checksums
           path: release-assets/
 
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: security-metadata
           path: release-assets/attestations
