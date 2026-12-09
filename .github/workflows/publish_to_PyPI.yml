@@ -26,7 +26,7 @@ jobs:
       match: ${{ steps.semver.outputs.match }}
     steps:
      - name: Checkout repository
-       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+       uses: actions/checkout@v7.0.1
        with:
          fetch-depth: 0
 
@@ -74,38 +74,38 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@v9.0.0
         with:
           version-file: "uv.lock"
 
       - name: Cache cibuildwheel assets
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/cibw-cache
           key: cibw-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
 
       - name: Set up MSVC Developer Command Prompt
         if: runner.os == 'Windows'
-        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        uses: TheMrMilchmann/setup-msvc-dev@v4.1.1
         with:
           arch: ${{ matrix.msvc_arch }}
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_PLATFORM: ${{ matrix.platform || 'auto' }}
           CIBW_ARCHS: ${{ matrix.os == 'windows-intel' && 'AMD64' || 'auto' }}
           CIBW_CACHE_PATH: ${{ runner.temp }}/cibw-cache
 
       - name: Upload OS-specific wheels
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: cython-wheels-${{ matrix.os }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
@@ -132,31 +132,31 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@v9.0.0
         with:
           version-file: "uv.lock"
           python-version: "3.14"
 
       - name: Cache uv
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/uv
           key: uv-${{ hashFiles('uv.lock') }}
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@v6.1.0
         with:
           path: .sbomify-cache
           key: sbomify-${{ runner.os }}
 
       - name: Generate SBOM
-        uses: sbomify/sbomify-action@c299cf552cb5744bad81e2a3caa55757d78d5ddd # v26.11.0
+        uses: sbomify/sbomify-action@v26.11.0
         env:
           LOCK_FILE: uv.lock
           OUTPUT_FILE: sbom.cdx.json
@@ -174,7 +174,7 @@ jobs:
 
       - name: Attest Standalone SBOM Document (For sbomify)
         id: sign_sbom
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        uses: actions/attest@v4.2.2
         with:
           subject-path: 'sbom.cdx.json'
 
@@ -187,7 +187,7 @@ jobs:
         run: mkdir dist
 
       - name: Download all compiled matrix wheels
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@v4.3.0
         with:
           pattern: cython-wheels-*
           path: dist
@@ -314,50 +314,45 @@ jobs:
 
       - name: Generate native GitHub Attestation
         id: sign_artifacts
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        uses: actions/attest@v4.2.2
         with:
           subject-path: 'dist/*'
           sbom-path: 'sbom.cdx.json'
 
 
 
-      - name: Generate SLSA provenance bundle
-        id: sign_slsa
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: 'dist/*.whl, dist/*.tar.gz'
-
-      - name: Convert SLSA bundle to PEP 740 PyPI attestations
+      - name: Generate and convert per-artifact PEP 740 SLSA attestations
         run: |
           set -euo pipefail
-          # uv run --no-project --with pypi-attestations --with sigstore python - <<'EOF'
+          mkdir -p slsa_bundles
+
+          for artifact in dist/*.whl dist/*.tar.gz; do
+            filename=$(basename "$artifact")
+            echo "🔐 Generating SLSA attestation for $filename..."
+
+            # Generate a single-subject GitHub attestation bundle using the GitHub CLI
+            gh attestation trusted-root > /dev/null 2>&1 || true
+            gh at sign "$artifact" --bundle "slsa_bundles/${filename}.jsonl"
+          done
+
+          # Convert each single-subject Sigstore bundle into a PEP 740 attestation
           .venv/bin/python - <<'EOF'
-          import base64
-          import json
           from pathlib import Path
           from sigstore.models import Bundle
           from pypi_attestations import Attestation
 
-          bundle_path = Path("${{ steps.sign_slsa.outputs.bundle-path }}")
-          raw_content = bundle_path.read_text(encoding="utf-8").strip()
-
-          for line in raw_content.splitlines():
-              if not line.strip():
-                  continue
-              bundle = Bundle.from_json(line)
+          for bundle_file in Path("slsa_bundles").glob("*.jsonl"):
+              bundle = Bundle.from_json(bundle_file.read_text(encoding="utf-8").strip())
               attestation = Attestation.from_bundle(bundle)
 
-              # Parse the raw JSON line to read the base64 DSSE payload safely
-              raw_json = json.loads(line)
-              payload_b64 = raw_json["dsseEnvelope"]["payload"]
-              statement = json.loads(base64.b64decode(payload_b64))
-
-              for subject in statement.get("subject", []):
-                  filename = Path(subject["name"]).name
-                  out_file = Path("dist") / f"{filename}.slsa.attestation"
-                  out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
-                  print(f"✅ Created PEP 740 SLSA attestation: {out_file}")
+              # Strip .jsonl to get original artifact name, then append .slsa.attestation
+              artifact_name = bundle_file.stem
+              out_file = Path("dist") / f"{artifact_name}.slsa.attestation"
+              out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
+              print(f"✅ Created single-subject PEP 740 SLSA attestation: {out_file}")
           EOF
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate final SHA256SUMS
         run: |
@@ -391,19 +386,19 @@ jobs:
       # UPLOAD STAGING ENVIRONMENT ARTIFACTS
       # ---------------------------------------------------------------------
       - name: Upload dist artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-dist-packages
           path: dist/
 
       - name: Upload checksum manifest file
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-checksums
           path: SHA256SUMS
 
       - name: Upload SBOM and attestations to github
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: security-metadata
           path: attestations/
@@ -483,16 +478,16 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: python-dist-packages
           path: dist
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: release-checksums
           path: .
@@ -502,7 +497,7 @@ jobs:
         run: cat SHA256SUMS
 
       - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
           print-hash: true
@@ -518,14 +513,14 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        uses: astral-sh/setup-uv@v9.0.0
         with:
           enable-cache: false
           version-file: "uv.lock"
@@ -542,7 +537,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install from TestPyPI
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        uses: nick-fields/retry@v4.0.0
         with:
           max_attempts: 3
           timeout_seconds: 120
@@ -572,16 +567,16 @@ jobs:
 
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: python-dist-packages
           path: dist
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: release-checksums
           path: .
@@ -594,7 +589,7 @@ jobs:
           cd ..
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           attestations: true
           print-hash: true
@@ -611,31 +606,32 @@ jobs:
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: python-dist-packages
           path: release-assets/dist
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: release-checksums
           path: release-assets/
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@v4.3.0
         with:
           name: security-metadata
           path: release-assets/attestations
 
       - name: Create GitHub Release (immutable)
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@v3.0.5
         with:
           files: |
             release-assets/SHA256SUMS
-            release-assets/dist/*
+            release-assets/dist/*.whl
+            release-assets/dist/*.tar.gz
             release-assets/attestations/*
           generate_release_notes: true
           fail_on_unmatched_files: true
