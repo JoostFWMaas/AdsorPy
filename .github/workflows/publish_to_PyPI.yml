@@ -160,7 +160,6 @@ jobs:
         env:
           LOCK_FILE: uv.lock
           OUTPUT_FILE: sbom.cdx.json
-#          SPEC_VERSION: 1.7
           UPLOAD: true
           COMPONENT_ID: "fnTHXhhCGZKB"
           COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
@@ -273,7 +272,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          venv_sdist_3_13/bin/python - <<EOF
+          # venv_sdist_3_13/bin/python - <<EOF
+          .venv/bin/python - <<EOF
           import re
           import sys
           from packaging.version import Version
@@ -318,6 +318,46 @@ jobs:
         with:
           subject-path: 'dist/*'
           sbom-path: 'sbom.cdx.json'
+
+
+
+      - name: Generate SLSA provenance bundle
+        id: sign_slsa
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: 'dist/*.whl, dist/*.tar.gz'
+
+      - name: Convert SLSA bundle to PEP 740 PyPI attestations
+        run: |
+          set -euo pipefail
+          # uv run --no-project --with pypi-attestations --with sigstore python - <<'EOF'
+          .venv/bin/python - <<'EOF'
+          import base64
+          import json
+          from pathlib import Path
+          from sigstore.models import Bundle
+          from pypi_attestations import Attestation
+
+          bundle_path = Path("${{ steps.sign_slsa.outputs.bundle-path }}")
+          raw_content = bundle_path.read_text(encoding="utf-8").strip()
+
+          for line in raw_content.splitlines():
+              if not line.strip():
+                  continue
+              bundle = Bundle.from_json(line)
+              attestation = Attestation.from_bundle(bundle)
+
+              # Parse the raw JSON line to read the base64 DSSE payload safely
+              raw_json = json.loads(line)
+              payload_b64 = raw_json["dsseEnvelope"]["payload"]
+              statement = json.loads(base64.b64decode(payload_b64))
+
+              for subject in statement.get("subject", []):
+                  filename = Path(subject["name"]).name
+                  out_file = Path("dist") / f"{filename}.slsa.attestation"
+                  out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
+                  print(f"✅ Created PEP 740 SLSA attestation: {out_file}")
+          EOF
 
       - name: Generate final SHA256SUMS
         run: |
