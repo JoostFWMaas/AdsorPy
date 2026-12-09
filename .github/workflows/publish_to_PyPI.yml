@@ -319,68 +319,55 @@ jobs:
           subject-path: 'dist/*'
           sbom-path: 'sbom.cdx.json'
 
-
-
-      - name: Generate and convert per-artifact PEP 740 SLSA attestations
+      - name: Generate PEP 740 SLSA attestations
         run: |
-          set -euo pipefail
-          mkdir -p slsa_bundles
-
-          for artifact in dist/*.whl dist/*.tar.gz; do
-            filename=$(basename "$artifact")
-            echo "🔐 Generating SLSA attestation for $filename..."
-
-            # Generate a single-subject GitHub attestation bundle using the GitHub CLI
-            gh attestation trusted-root > /dev/null 2>&1 || true
-            gh at sign "$artifact" --bundle "slsa_bundles/${filename}.jsonl"
-          done
-
-          # Convert each single-subject Sigstore bundle into a PEP 740 attestation
           .venv/bin/python - <<'EOF'
           from pathlib import Path
-          from sigstore.models import Bundle
-          from pypi_attestations import Attestation
+          from pypi_attestations import Attestation, Distribution
+          from sigstore.models import ClientTrustConfig
+          from sigstore.oidc import Issuer
+          from sigstore.sign import SigningContext
 
-          for bundle_file in Path("slsa_bundles").glob("*.jsonl"):
-              bundle = Bundle.from_json(bundle_file.read_text(encoding="utf-8").strip())
-              attestation = Attestation.from_bundle(bundle)
+          trust_config = ClientTrustConfig.production()
+          issuer = Issuer(trust_config.signing_config.get_oidc_url())
+          signing_ctx = SigningContext.from_trust_config(trust_config)
 
-              # Strip .jsonl to get original artifact name, then append .slsa.attestation
-              artifact_name = bundle_file.stem
-              out_file = Path("dist") / f"{artifact_name}.slsa.attestation"
-              out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
-              print(f"✅ Created single-subject PEP 740 SLSA attestation: {out_file}")
+          with signing_ctx.signer(issuer.identity_token(), cache=True) as signer:
+              for artifact in sorted(Path("dist").glob("*.whl")) + sorted(Path("dist").glob("*.tar.gz")):
+                  dist = Distribution.from_file(artifact)
+                  attestation = Attestation.sign(signer, dist)
+                  out_file = artifact.with_name(f"{artifact.name}.slsa.attestation")
+                  out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
+                  print(f"✅ Created PEP 740 attestation: {out_file}")
           EOF
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate final SHA256SUMS
-        run: |
-          set -euo pipefail
+            - name: Generate final SHA256SUMS
+              run: |
+                set -euo pipefail
 
-          # Safely extract the absolute generated signature bundle path out of the step's outputs
-          ARTIFACT_BUNDLE="${{ steps.sign_artifacts.outputs.bundle-path }}"
-          SBOM_BUNDLE="${{ steps.sign_sbom.outputs.bundle-path }}"
+                # Safely extract the absolute generated signature bundle path out of the step's outputs
+                ARTIFACT_BUNDLE="${{ steps.sign_artifacts.outputs.bundle-path }}"
+                SBOM_BUNDLE="${{ steps.sign_sbom.outputs.bundle-path }}"
 
-          if [ -z "$ARTIFACT_BUNDLE" ] || [ -z "$SBOM_BUNDLE" ]; then
-            echo "❌ Error: One of the attestation bundle paths is blank."
-            exit 1
-          fi
+                if [ -z "$ARTIFACT_BUNDLE" ] || [ -z "$SBOM_BUNDLE" ]; then
+                  echo "❌ Error: One of the attestation bundle paths is blank."
+                  exit 1
+                fi
 
-          echo "Successfully identified Sigstore signature package at: $ARTIFACT_BUNDLE"
+                echo "Successfully identified Sigstore signature package at: $ARTIFACT_BUNDLE"
 
-          # Copy the file directly into the dist folder for deployment packaging
-          mkdir -p attestations
-          cp "$ARTIFACT_BUNDLE" attestations/adsorpy-artifacts.intoto.jsonl
-          cp "$SBOM_BUNDLE" attestations/sbom.cdx.json.intoto.jsonl
-          cp sbom.cdx.json attestations/
+                # Copy the file directly into the dist folder for deployment packaging
+                mkdir -p attestations
+                cp "$ARTIFACT_BUNDLE" attestations/adsorpy-artifacts.intoto.jsonl
+                cp "$SBOM_BUNDLE" attestations/sbom.cdx.json.intoto.jsonl
+                cp sbom.cdx.json attestations/
 
-          # Generate the final verified release hashes manifest file
-          cd dist
-          sha256sum *.whl *.tar.gz > ../SHA256SUMS
-          cd ../attestations
-          sha256sum * >> ../SHA256SUMS
-          cd ..
+                # Generate the final verified release hashes manifest file
+                cd dist
+                sha256sum *.whl *.tar.gz > ../SHA256SUMS
+                cd ../attestations
+                sha256sum * >> ../SHA256SUMS
+                cd ..
 
       # ---------------------------------------------------------------------
       # UPLOAD STAGING ENVIRONMENT ARTIFACTS
