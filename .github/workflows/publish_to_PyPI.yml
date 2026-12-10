@@ -49,6 +49,8 @@ jobs:
     if: needs.tag-check.outputs.match == 'true'
     name: Build wheels for ${{ matrix.os }}
     runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -596,8 +598,6 @@ jobs:
         uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
-
-      - uses: actions/checkout@v7.0.1
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v10.4.2
