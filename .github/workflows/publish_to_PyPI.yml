@@ -210,16 +210,6 @@ jobs:
             mkdir -p "$dist_info_dir/sboms"
             cp sbom.cdx.json "$dist_info_dir/sboms/sbom.cdx.json"
 
-            python3 -c '
-          import sys
-          from pathlib import Path
-          meta = Path(sys.argv[1])
-          header, sep, body = meta.read_text(encoding="utf-8").partition("\n\n")
-          if "Sbom-File: sboms/sbom.cdx.json" not in header:
-              header += "\nSbom-File: sboms/sbom.cdx.json"
-          meta.write_text(header + sep + body, encoding="utf-8")
-          ' "$dist_info_dir/METADATA"
-
             rm "$whl"
             .venv/bin/wheel pack "$unpacked_dir" -d dist
             rm -rf tmp_unpack
