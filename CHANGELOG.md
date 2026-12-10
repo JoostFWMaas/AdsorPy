@@ -9,6 +9,15 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/). This pro
 ### Fixed
 ### Removed
 
+## 1.4.0 - 2026-12-09
+### Added
+- SLSA provenance for PyPI upload.
+### Changed
+- Bump minor version because the change introduced in 1.3.6 was large enough to warrant it.
+- SHA versions of CI action runners are no longer pinned in yml, but are stored in `actions.lock`. The project now requires this lock file.
+### Fixed
+### Removed
+
 ## 1.3.6 - 2026-12-04
 ### Added
 - Add Schrödinger interface to turn parallelogram surfaces into rectangular surfaces, preserving relative coordinates of sites.
