@@ -5,11 +5,7 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
-# Top-level permissions for Pages (recommended)
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: "pages"
@@ -19,7 +15,9 @@ jobs:
   deploy-docs:
     name: Build and Upload Docs Artifact
     runs-on: windows-latest  # I really do not want to deal with the missing libEGL.so.1 right now.
-    # needs: test
+    permissions:
+      contents: read
+      pages: read
 
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -37,16 +35,23 @@ jobs:
           python-version: "3.14"
 
       - name: Install Sphinx and theme
-        run: uv sync --frozen --group docs --group dev-gui --no-default-groups  # Installs adsorpy with [docs] optional requirements.
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --frozen --group docs --group dev-gui --no-default-groups
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
 
       # Optional: configure Pages (sets up base_url, etc.)
       - name: Configure Pages
         uses: actions/configure-pages@v6.0.0
 
       - name: Build Sphinx docs
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p public
-          .venv/bin/sphinx-build -W -j auto docs/source public
+          sphinx-build -W -j auto docs/source public
 
       - name: Upload artifact for Pages
         uses: actions/upload-pages-artifact@v5.0.0
