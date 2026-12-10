@@ -37,7 +37,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install Sphinx and theme
-        run: uv sync --frozen --group docs --group dev-gui  # Installs adsorpy with [docs] optional requirements.
+        run: uv sync --frozen --group docs --group dev-gui --no-default-groups  # Installs adsorpy with [docs] optional requirements.
 
       # Optional: configure Pages (sets up base_url, etc.)
       - name: Configure Pages
@@ -46,7 +46,7 @@ jobs:
       - name: Build Sphinx docs
         run: |
           mkdir -p public
-          uv run sphinx-build -W docs/source public
+          .venv/bin/sphinx-build -W -j auto docs/source public
 
       - name: Upload artifact for Pages
         uses: actions/upload-pages-artifact@v5.0.0
