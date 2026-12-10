@@ -30,7 +30,7 @@ def parse_cif_supercell(
     :param supercell: Supercell tuple.
     :param delete_atoms: List of atoms to delete.
     :param surface_thickness: Thickness of the surface layer (delete all sites below it). Use all cells if None.
-    :return: Parsed CIF data:
+    :return:
       1. The 2D flattened supercell polygon (XY plane).
       2. All symmetry-expanded and supercell-tiled atomic sites.
       3. Common crystallographic metadata from the CIF header.
@@ -116,11 +116,11 @@ def make_unitcell_rectangular(
     :param supercell: Supercell tuple.
     :param delete_atoms: List of atoms to delete.
     :param surface_thickness: Surface thickness.
-    :returns: tuple:
-        1) x coordinates.
-        2) y coordinates.
-        3) x bounding box.
-        4) y bounding box.
+    :return:
+        1. x coordinates.
+        2. y coordinates.
+        3. x bounding box.
+        4. y bounding box.
     """
     polygon_2d, sites, _ = parse_cif_supercell(filepath, supercell, delete_atoms, surface_thickness)
     xs = [s["x"] for s in sites]
