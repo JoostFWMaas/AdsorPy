@@ -75,11 +75,14 @@ jobs:
 
       - name: Install tox and plugins
         run: |
+          set -euo pipefail
           if [ "${{ matrix.resolution-strategy }}" = "default" ]; then
             uv sync --frozen --group envs --no-default-groups
           else
             uv sync --group envs --no-default-groups
           fi
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
         shell: bash
 
       - name: Install System Headless Graphics Libraries
@@ -95,12 +98,17 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' && matrix.resolution-strategy == 'default'
         env:
           QT_QPA_PLATFORM: ${{ matrix.os == 'ubuntu-latest' && 'offscreen' || '' }}
-        run: uv run tox -m static
+        run: |
+          set -euo pipefail
+          tox -m static
 
       - name: Run tests with tox
         env:
           QT_QPA_PLATFORM: ${{ matrix.os == 'ubuntu-latest' && 'offscreen' || '' }}
-        run: uv run tox -e py$(echo "${{ matrix.python-version }}" | tr -d '.')
+          PYVER: ${{ matrix.python-version }}
+        run: |
+          set -euo pipefail
+          tox -e "py${PYVER//./}"
 
       - name: Upload coverage data fragment
         uses: actions/upload-artifact@v7.0.2
@@ -136,7 +144,9 @@ jobs:
           python-version: "3.14"
 
       - name: Install dependencies
-        run: uv sync --group envs --no-default-groups
+        run: |
+          set -euo pipefail
+          uv sync --frozen --only-group envs
 
       # Downloads ALL previously uploaded fragments into the root folder
       - name: Download all coverage data fragments
@@ -147,7 +157,9 @@ jobs:
 
       # Combines files and prints summary report via tox
       - name: Merge and report coverage
-        run: uv run tox -e coverage
+        run: |
+          set -euo pipefail
+          .venv/bin/tox -e coverage
 
       - name: Upload final coverage reports to Codecov
         uses: codecov/codecov-action@v7.1.1
