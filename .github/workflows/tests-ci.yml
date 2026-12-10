@@ -63,7 +63,8 @@ jobs:
         with:
           version-file: "uv.lock"
           python-version: ${{ matrix.python-version }}
-          cache-suffix: ${{ matrix.os }}-${{ matrix.python-version }}-${{ matrix.resolution-strategy }}
+          cache-suffix: ${{ matrix.os }}-${{ matrix.python-version }}
+          enable-cache: ${{ matrix.resolution-strategy == 'default' }}
 
       - name: Force Lowest Resolution Bounds
         if: matrix.resolution-strategy == 'lowest'

@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 [project]
 name = "adsorpy"
 #dynamic = ["version"]  # The Python guide says that this will use the Git tag to fill it in.
-version = "1.4.0-alpha.2"  # Edit manually.
+version = "1.4.0-rc.1"  # Edit manually.
 description = "Random sequential adsorption (RSA) simulation, 2D lattice-based."
 authors = [{ name = "J.F.W. Maas", email = "j.f.w.maas@tue.nl" }]
 readme = "README.md"
@@ -118,7 +118,6 @@ constraint-dependencies = [
     "certifi>=2026.10.23",
     "sigstore>=4.5.1",
     "conda>=26.9.4",
-    "pixi>=0.82.1",
     "soupsieve>=4.0.0",
     "virtualenv>=21.14.12",
     "pipx>=1.18.7",
@@ -302,37 +301,6 @@ disallow_untyped_calls = false
 init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
-
-[tool.flake8]
-max-line-length = 120
-exclude = [
-    "?venv",
-    "tests",
-    "Lib",
-]
-count = true
-
-
-[tool.isort]
-src_paths = ["src"]
-line_length = 88
-multi_line_output = 3
-sections = [
-    "FUTURE",
-    "STDLIB",
-    "THIRDPARTY",
-    "FIRSTPARTY",
-    "LOCALFOLDER"
-]
-include_trailing_comma = true
-#remove_unused_imports = true
-skip = [".json", ".venv", ".tox"]
-known_first_party = ["adsorpy"]
-known_local_folder = ["molcule_lib", "RSA_Calculator", "rsa_config"]
-
-
-[tool.black]
-line-length = 88
 
 
 [tool.ruff]
