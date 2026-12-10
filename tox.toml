@@ -26,6 +26,7 @@ commands = [["coverage", "run", "--branch", "-p", "-m", "pytest", "--basetemp={e
 ]
 
 [env.ruff]
+skip_install = true
 no_default_groups = true
 dependency_groups = ["lint"]
 commands = [
@@ -49,6 +50,8 @@ dependency_groups = ["lint", "dev-gui", "test"]
 commands = [["slotscheck", "-m", "adsorpy", "-v"]]
 
 [env.tach]
+skip_install = true
+no_default_groups = true
 dependency_groups = ["lint"]
 commands = [["tach", "check"]]
 
