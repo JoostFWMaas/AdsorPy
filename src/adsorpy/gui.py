@@ -497,11 +497,13 @@ class SymmetryWidgets(TypedDict):
     :ivar rot_sym: Rotation symmetry.
     :ivar refl_sym: Reflection symmetry.
     :ivar rot_cnt: Rotation count.
+    :ivar virt_buff: Virtual buffer size.
     """
 
     rot_sym: QSpinBox
     refl_sym: QCheckBox
     rot_cnt: QSpinBox
+    virt_buff: QDoubleSpinBox
 
 
 def is_valid_param(name: str) -> TypeGuard[ParamName]:
@@ -523,6 +525,7 @@ class MoleculeParameters(TypedDict):
     :ivar refl_sym: Reflection symmetry.
     :ivar rot_sym: Rotation symmetry.
     :ivar rot_cnt: Rotation count (before accounting for reflection/rotation symmetry).
+    :ivar virt_buff: Virtual buffer distance by which to grow or shrink a molecule during overlap checks.
     :ivar polygon: 2D polygon representation of the molecule.
     :ivar settings: Function input of the molecule. Defaults to an empty dictionary.
     """
@@ -533,6 +536,7 @@ class MoleculeParameters(TypedDict):
     refl_sym: bool
     rot_sym: NonNegativeInt
     rot_cnt: PositiveInt
+    virt_buff: float
     polygon: PydanticPolygon
     settings: dict[str, float | int | str]
 
@@ -1489,8 +1493,14 @@ class GeneralSettings(QWidget):
         def replace_keys(
             dict_with_old_keys: defaultdict[str, list[Polygon] | list[int] | list[bool]],
         ) -> dict[str, list[Polygon] | list[int] | list[bool]]:
-            old_keys: list[str] = ["polygon", "refl_sym", "rot_sym", "rot_cnt"]
-            new_keys: list[str] = ["molecules_list", "reflection_symmetries", "rotation_symmetries", "rotation_counts"]
+            old_keys: list[str] = ["polygon", "refl_sym", "rot_sym", "rot_cnt", "virt_buff"]
+            new_keys: list[str] = [
+                "molecules_list",
+                "reflection_symmetries",
+                "rotation_symmetries",
+                "rotation_counts",
+                "virtual_buffers",
+            ]
             mapping: dict[str, str] = dict(zip(old_keys, new_keys, strict=True))
             dict_with_new_keys = dict_with_old_keys.copy()
 
@@ -2267,6 +2277,8 @@ class MoleculeGeneration(QWidget):
         """Default value of rotation symmetry."""
         self.rot_cnt_default: int = 360
         """Default value of rotation count."""
+        self.virt_buff_default: float = 0.0
+        """Default value of virtual buffer distance."""
 
         symmetry_options_layout = QGridLayout()
         refl_sym_label = QLabel("Reflection symmetry")
@@ -2292,6 +2304,10 @@ class MoleculeGeneration(QWidget):
         rot_cnt_tooltip_text = "Number of rotations to be used for the molecule. The step size is 360/n°."
         rot_cnt_label.setToolTip(rot_cnt_tooltip_text)
 
+        virt_buff_label = QLabel("Virtual buffer size")
+        virt_buff_tooltip_text = "Virtual buffer by which to grow or shrink molecules during overlap checks."
+        virt_buff_label.setToolTip(virt_buff_tooltip_text)
+
         self.rot_cnt = QSpinBox()
         """Rotation count spinbox, for positive (non-zero) integers."""
         self.rot_cnt.setMinimum(1)
@@ -2299,7 +2315,20 @@ class MoleculeGeneration(QWidget):
         self.rot_cnt.setValue(self.rot_cnt_default)
         self.rot_cnt.setToolTip(rot_cnt_tooltip_text)
 
-        self.symmetry_widgets = SymmetryWidgets(rot_sym=self.rot_sym, refl_sym=self.refl_sym, rot_cnt=self.rot_cnt)
+        self.virt_buff = QDoubleSpinBox()
+        """Virtual buffer by which to grow or shrink molecules during overlap checks."""
+        self.virt_buff.setMinimum(-1000.0)
+        self.virt_buff.setMaximum(1000.0)
+        self.virt_buff.setSingleStep(0.05)
+        self.virt_buff.setValue(self.virt_buff_default)
+        self.virt_buff.setToolTip(virt_buff_tooltip_text)
+
+        self.symmetry_widgets = SymmetryWidgets(
+            rot_sym=self.rot_sym,
+            refl_sym=self.refl_sym,
+            rot_cnt=self.rot_cnt,
+            virt_buff=self.virt_buff,
+        )
 
         symmetry_options_layout.addWidget(refl_sym_label, 0, 0)
         symmetry_options_layout.addWidget(self.refl_sym, 0, 1)
@@ -2307,6 +2336,8 @@ class MoleculeGeneration(QWidget):
         symmetry_options_layout.addWidget(self.rot_sym, 1, 1)
         symmetry_options_layout.addWidget(rot_cnt_label, 2, 0)
         symmetry_options_layout.addWidget(self.rot_cnt, 2, 1)
+        symmetry_options_layout.addWidget(virt_buff_label, 3, 0)
+        symmetry_options_layout.addWidget(self.virt_buff, 3, 1)
 
         self.param_layout.addLayout(symmetry_options_layout)
 
@@ -2460,6 +2491,7 @@ class MoleculeGeneration(QWidget):
             refl_sym=self.refl_sym.isChecked(),
             rot_sym=self.rot_sym.value(),
             rot_cnt=self.rot_cnt.value(),
+            virt_buff=self.virt_buff.value(),
         )
 
         self.mol_params_list.append(mol_params)
@@ -2500,13 +2532,13 @@ class MoleculeGeneration(QWidget):
                 self.opt_checkboxes[key].setChecked(True)
 
         for symmetry_name, symmetry_widget in self.symmetry_widgets.items():
-            sym_val: int | bool = self.mol_params_list[current_idx][
-                cast("Literal['rot_sym', 'refl_sym', 'rot_cnt']", symmetry_name)
+            sym_val: int | bool | float = self.mol_params_list[current_idx][
+                cast("Literal['rot_sym', 'refl_sym', 'rot_cnt', 'virt_buff']", symmetry_name)
             ]
             if isinstance(sym_val, bool):  # Must check bool, not int, because bool is a subtype of int for Python.
                 cast("QCheckBox", symmetry_widget).setChecked(sym_val)
             else:
-                cast("QSpinBox", symmetry_widget).setValue(sym_val)
+                cast("QDoubleSpinBox", symmetry_widget).setValue(sym_val)
         self.show_molecule_flag = True
 
 

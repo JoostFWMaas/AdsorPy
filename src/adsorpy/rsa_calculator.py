@@ -226,7 +226,8 @@ def check_shape_overlap(
     ii: np.int64
     for ii in random_angle_order:
         candidate_molecule: Polygon = aff.translate(
-            pmg.rotated_molecules[ii],
+            # pmg.rotated_molecules[ii],
+            pmg.virt_mols.fit[ii],
             *cand.coordinates[:, 0],
         )
         prepared_candidate: PreparedGeometry[Polygon] = prep(candidate_molecule)
@@ -243,7 +244,8 @@ def check_shape_overlap(
         if not intersect_flag:  # If intersection flag not raised for any neighbours,
             no_overlap = True  # there is no overlap and the molecule position is legal.
             cand.rot_idx = int(ii)  # Add the index of the rotated molecule
-            cand.molecule = candidate_molecule
+            cand.molecule = candidate_molecule  # FIXME: Give original molecule
+            # cand.molecule = pmg.virt_mols.orig[ii]  # FIXME: Give original molecule
             break  # Stop checking. The random angle order guarantees a fair distribution; accept immediately.
 
     return no_overlap, cand

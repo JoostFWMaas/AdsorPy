@@ -120,7 +120,7 @@ def test_run_simulation_invalid_boundary_condition(rsa_config: RsaConfig, defaul
 
 def test_run_simulation_mismatch_lengths(rsa_config: RsaConfig, default_polygon: Polygon) -> None:
     """Test that mismatched list lengths raise a ValueError."""
-    with pytest.raises(ValueError, match="Number of molecules, symmetries, and/or rotation counts do not match"):
+    with pytest.raises(ValidationError, match="Value error, Input lengths must match"):
         run_simulation(
             rsa_config,
             molecules_list=[default_polygon],
@@ -132,7 +132,7 @@ def test_run_simulation_mismatch_lengths(rsa_config: RsaConfig, default_polygon:
 
 def test_run_simulation_codosing_mismatch_distribution(rsa_config: RsaConfig, default_polygon: Polygon) -> None:
     """Test that mismatched dosing distribution raises a ValueError."""
-    with pytest.raises(ValueError, match="Dosing distribution must be the same length as the molecule list"):
+    with pytest.raises(ValidationError, match="Value error, Input lengths must match"):
         run_simulation(
             rsa_config,
             molecules_list=[default_polygon, default_polygon],
@@ -299,7 +299,7 @@ def test_run_simulation_property_test(
         assert not gap_sizes.size or gap_sizes.min()
         assert seed == seed_out
     else:
-        with pytest.raises(ValueError, match="Number of molecules, symmetries, and/or rotation counts do not match"):
+        with pytest.raises(ValidationError, match="Value error, Input lengths must match"):
             run_simulation(
                 rsa_config,
                 molecules_list=molecules_list,

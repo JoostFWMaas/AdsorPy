@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 [project]
 name = "adsorpy"
 #dynamic = ["version"]  # The Python guide says that this will use the Git tag to fill it in.
-version = "1.4.0"  # Edit manually.
+version = "1.4.1-alpha.1"  # Edit manually.
 description = "Random sequential adsorption (RSA) simulation, 2D lattice-based."
 authors = [{ name = "J.F.W. Maas", email = "j.f.w.maas@tue.nl" }]
 readme = "README.md"
@@ -141,7 +141,7 @@ test = [
 ]
 lint = [
     "mypy==2.4.1",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "basedpyright==1.40.2",
     "tach==0.35.3",
     "slotscheck==0.21.0",
