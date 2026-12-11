@@ -342,7 +342,7 @@ class MoleculeGroup:
     :ivar gap_dists: Distances for the molecules, measured as the sum of the circumradii.
     :ivar minmax_gaps: Distance as the sum between the circumradius and inradius of two molecules.
     :ivar virtual_buffer: Distance by which to grow/shrink molecules during placement. Restore size after placement.
-    This enables partial overlap by the buffer distance defined here.
+        This enables partial overlap by the buffer distance defined here.
     :ivar virt_mols: VirtualMolecules object storing original and virtual molecules.
     """
 
@@ -398,7 +398,7 @@ class MoleculeGroup:
         :param mgc: Molecule group counter.
         :param rotation_count: The amount of allowed rotations. If not provided, assumes 360.
         :param virtual_buffer: Distance by which to grow/shrink polygons during placement. Restore size after placement.
-        This enables partial overlap by the buffer distance defined here.
+            This enables partial overlap by the buffer distance defined here.
         """
         self.group_id: Final[int] = next(mgc)
         self.config: Final[Config] = _config_loader(rsa_config)
