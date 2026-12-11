@@ -1315,12 +1315,12 @@ def _initialise_reader(
     if ignore_atoms is None:
         pass
     else:
-        mask = np.ones(atomkeys.size, dtype=np.bool_)
+        mask = np.ones(atomkeys.size, dtype=bool)
         for ign_atm in ignore_atoms:
             mask &= atomkeys != ign_atm
 
     if z_trim is not None:
-        mask = np.ones(atomkeys.size, dtype=np.bool_) if mask is None else mask
+        mask = np.ones(atomkeys.size, dtype=bool) if mask is None else mask
         mask &= atompos[:, 2] > z_trim
 
     if mask is not None:
