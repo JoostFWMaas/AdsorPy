@@ -341,6 +341,9 @@ class MoleculeGroup:
     :ivar bp: Boundary parameter class.
     :ivar gap_dists: Distances for the molecules, measured as the sum of the circumradii.
     :ivar minmax_gaps: Distance as the sum between the circumradius and inradius of two molecules.
+    :ivar virtual_buffer: Distance by which to grow/shrink molecules during placement. Restore size after placement.
+    This enables partial overlap by the buffer distance defined here.
+    :ivar virt_mols: VirtualMolecules object storing original and virtual molecules.
     """
 
     # Slots are faster by reserving memory for variables upon class creation (C optimisation).
@@ -367,6 +370,8 @@ class MoleculeGroup:
         "sticking_probability",
         "vacancy_count",
         "vacant",
+        "virt_mols",
+        "virtual_buffer",
     )
 
     def __init__(
@@ -379,6 +384,7 @@ class MoleculeGroup:
         mgc: count[int],
         rotation_count: int = 360,
         sticking_probability: float | None = None,
+        virtual_buffer: float | None = None,
     ) -> None:
         """Initialise the data for molecule groups.
 
@@ -391,17 +397,21 @@ class MoleculeGroup:
         :param site_count: The total amount of surface sites.
         :param mgc: Molecule group counter.
         :param rotation_count: The amount of allowed rotations. If not provided, assumes 360.
+        :param virtual_buffer: Distance by which to grow/shrink polygons during placement. Restore size after placement.
+        This enables partial overlap by the buffer distance defined here.
         """
         self.group_id: Final[int] = next(mgc)
         self.config: Final[Config] = _config_loader(rsa_config)
+        self.virtual_buffer: Final[float] = virtual_buffer if virtual_buffer is not None else 0.0
         self.molecule: Final[Polygon] = molecule
         self.rotation_symmetry: Final[int] = rotation_symmetry
         self.reflection_symmetry: Final[bool] = reflection_symmetry
+
         self.area: Final[float] = self.molecule.area
 
         centre: Point = Point((0, 0))
-        self.min_radius: Final[float] = self.molecule.exterior.distance(centre)
-        self.max_radius: Final[float] = self.molecule.exterior.hausdorff_distance(centre)
+        self.min_radius: Final[float] = self.molecule.exterior.distance(centre) + self.virtual_buffer
+        self.max_radius: Final[float] = self.molecule.exterior.hausdorff_distance(centre) + self.virtual_buffer
 
         self.rotation_count: int = rotation_count
         if not rotation_symmetry:
@@ -409,10 +419,10 @@ class MoleculeGroup:
         elif not (div_modulo := np.divmod(self.rotation_count, rotation_symmetry))[1]:
             self.rotation_count = div_modulo[0]
 
-        self.__max_rotation: Final[int] = 360
+        self.__max_rotation: Final = 360
         self.rot_refl_count: Final[int] = self.rotation_count * (1 if self.reflection_symmetry else 2)
 
-        self.allowed_rotations: FloatArray = np.linspace(
+        self.allowed_rotations: DistArray = np.linspace(
             start=0,
             stop=self.__max_rotation,
             dtype=np.float64,
@@ -423,6 +433,7 @@ class MoleculeGroup:
             self.allowed_rotations = np.tile(self.allowed_rotations, 2)
 
         self.rotated_molecules: GeoArray = np.empty_like(self.allowed_rotations, dtype=Polygon)
+        self.virt_mols: VirtualMolecules = VirtualMolecules()
         self.rotated_buffer_molecules: BufferArray = np.empty_like((0, 0), dtype=Polygon)
         self.molecule_counter: int = 0
         self.occupied_by: IdxArray = np.full(site_count, -1, dtype=np.int64)
@@ -481,8 +492,33 @@ class MoleculeGroup:
                     # This is used in the buffer trim step. Removes superfluous molecules.
                     self.rotated_buffer_molecules[jdx, idx] = self.rotated_molecules[idx].buffer(jj.min_radius)
         prepare(self.rotated_buffer_molecules)
+        self.virt_mols = VirtualMolecules(buff_val=self.virtual_buffer, orig=self.rotated_molecules)
 
         return bopa  # If the boundary condition was hard, bounding box coordinates have been added.
+
+
+@dataclass(slots=True)
+class VirtualMolecules:
+    """Store information for virtual molecules.
+
+    If a molecule has a virtual buffer, the size of the overlap steps will differ from the size of the placement steps.
+
+    :ivar buff_val: buffer value by which to grow or shrink the molecule while trying to fit them.
+    :ivar orig: orignal molecules. This is how the molecules will be stored on the surface.
+    :ivar fit: molecules as they will appear while trying to fit them on the surface.
+    """
+
+    buff_val: float = 0.0
+    orig: GeoArray = field(default_factory=lambda: np.empty(0, dtype=Polygon))
+    fit: GeoArray = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Convert original molecules into virtual molecules."""
+        if self.buff_val:
+            self.fit = np.array([cast("Polygon", poly).buffer(self.buff_val) for poly in self.orig])
+            prepare(self.fit)
+        else:
+            self.fit = self.orig.copy()
 
 
 @dataclass(slots=True)
@@ -598,7 +634,7 @@ class Simulator:
         self.bp: BoundaryParameters = BoundaryParameters(self.config.boundary_type)
 
         if not self.molgroups:
-            errmsg = "No molecules have been provided!"
+            errmsg = "No molecules have been provided."
             raise ValueError(errmsg)
 
         self.flux_flag: bool = include_rejected_flux

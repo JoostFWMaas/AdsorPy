@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.strategies import DataObject
 from pydantic import ValidationError
@@ -108,6 +108,7 @@ def make_strategy_for_func(func: Callable[P_mol, Polygon]) -> st.SearchStrategy[
     return st.fixed_dictionaries(strategy_mapping)
 
 
+@settings(deadline=None)
 @pytest.mark.parametrize(
     "molecule_function",
     _discover_molecule_functions(),

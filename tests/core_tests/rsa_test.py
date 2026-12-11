@@ -389,7 +389,7 @@ def test_molecules_invalid_input() -> None:
     sim = ExampleSimulation(13579)
     sim.set_configname("config_test_soft.json")
     sim.rsa_config = RsaConfig(Path(__file__).parents[1] / "test_data" / sim.configname)
-    with pytest.raises(ValueError, match=r"No molecules have been provided!"):
+    with pytest.raises(ValueError, match=r"No molecules have been provided."):
         rsarun.Simulator(sim.rsa_config, None, None, [], None)  # pyright: ignore[reportArgumentType]
 
 

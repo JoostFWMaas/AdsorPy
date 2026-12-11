@@ -14,11 +14,11 @@ import time  # For timing of the script.
 from datetime import UTC, datetime
 from itertools import count  # A simple counter, iterates with next(...).
 from pathlib import Path  # For path handling in Python.
-from typing import TYPE_CHECKING, Literal, ParamSpec, TypeAlias, TypeVar, cast, overload  # For type hinting.
+from typing import TYPE_CHECKING, Literal, ParamSpec, Self, TypeAlias, TypeVar, cast, overload  # For type hinting.
 
 import numpy as np  # For vectorised computations (performed in C).
 from numpy.random import PCG64DXSM, Generator  # New random generator.
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, model_validator
 from shapely import Polygon  # Shapely creates and manipulates polygons.
 
 import adsorpy.molecule_lib as mol  # Homebrew lib of molecules and molecule footprint generation.
@@ -52,6 +52,12 @@ if TYPE_CHECKING:
         np.ndarray[tuple[int], np.dtype[np.bool_]],
     )
 
+from adsorpy.types import (
+    BoolArray,  # NOQA: TC001
+    DistArray,  # NOQA: TC001
+    GeoArray,  # NOQA: TC001
+    IdxArray,  # NOQA: TC001
+)
 
 # def _ensure_idx_array(int_like: object | None, bound: Literal["Ge", "Gt"]) -> IdxArray | None:
 #     if isinstance(int_like, IdxArray):
@@ -88,6 +94,7 @@ def run_simulation(  # noqa: PLR0913, PLR0917
     bounding_x_coord: NonNegativeFloat | None = None,
     bounding_y_coord: NonNegativeFloat | None = None,
     sticking_probability: NonNegativeFloat | list[NonNegativeFloat] | DistArray = 1.0,
+    virtual_buffers: DistArray | list[float] | float | None = None,
 ) -> tuple[list[int], DistArray, int | Generator, tuple[IdxArray, ...], IdxArray, Simulator]:
     """Run the RSA simulation.
 
@@ -117,6 +124,7 @@ def run_simulation(  # noqa: PLR0913, PLR0917
     :param bounding_x_coord: The bounding box x coordinate value. Only use for custom surface. Leave None otherwise.
     :param bounding_y_coord: The bounding box y coordinate value. Ensure the previous three arguments are provided.
     :param sticking_probability: The sticking probability. Default is 1.0 from config. Per molecule or for all.
+    :param virtual_buffers: list of values by which to grow or shrink each molecule during overlap checking.
     :return:
         0. The molecule count on the surface per molecule group.
         1. The gap size distribution.
@@ -133,22 +141,28 @@ def run_simulation(  # noqa: PLR0913, PLR0917
     rot_syms: IdxArray
     refl_syms: BoolArray
     rot_cnts: IdxArray
+    virt_buffs: DistArray
 
-    mol_lst, rot_syms, refl_syms, rot_cnts = _initialise_run_parameters(
+    mol_lst, rot_syms, refl_syms, rot_cnts, virt_buffs = _initialise_run_parameters(
         molecules_list,
         rotation_symmetries,
         reflection_symmetries,
         rotation_counts,
+        virtual_buffers,
         simulation_type,
     )
 
+    MoleculeInputValidator(
+        molecules_list=mol_lst,
+        rotation_symmetries=rot_syms,
+        reflection_symmetries=refl_syms,
+        rotation_counts=rot_cnts,
+        virtual_buffers=virt_buffs,
+        simulation_type=simulation_type,
+        dosing_distribution=dosing_distribution,
+    )
+
     custom_grid_flg: bool = _error_checker(
-        mol_lst,
-        rot_syms,
-        refl_syms,
-        rot_cnts,
-        simulation_type,
-        dosing_distribution,
         boundary_condition,
         site_x_coords,
         site_y_coords,
@@ -168,11 +182,9 @@ def run_simulation(  # noqa: PLR0913, PLR0917
     time_count: count[int] = count()
 
     temp_results_folder = results_folder
-    attempt_count: int = 0
+    attempt_count: count[int] = count()
     while temp_results_folder.is_dir():
-        temp_results_folder = results_folder.parent / (results_folder.name + f"_{attempt_count}")
-        # Add a counter to the end of the folder name.
-        attempt_count += 1
+        temp_results_folder = results_folder.parent / (results_folder.name + f"_{next(attempt_count)}")
 
     results_folder = temp_results_folder
 
@@ -208,6 +220,7 @@ def run_simulation(  # noqa: PLR0913, PLR0917
                 mgc,
                 rot_cnts[idx],
                 sticking_probability=stick,
+                virtual_buffer=virt_buffs[idx],
             ),
         )
 
@@ -356,18 +369,20 @@ def _run_flux_fixedrotation(
 
 
 def _initialise_run_parameters(
-    molecules_list: Polygon | list[Polygon] | np.ndarray[tuple[int], np.dtype[Polygon]] | None = None,  # type: ignore[type-var] # pyright: ignore[reportInvalidTypeArguments]
-    rotation_symmetries: int | list[int] | np.ndarray[tuple[int], np.dtype[np.int64]] | None = None,
-    reflection_symmetries: bool | list[bool] | np.ndarray[tuple[int], np.dtype[np.bool_]] | None = None,
-    rotation_counts: int | list[int] | np.ndarray[tuple[int], np.dtype[np.int64]] | None = None,
-    simulation_type: str = "sequential",
-) -> tuple[GeoArray, IdxArray, BoolArray, IdxArray]:
+    molecules_list: Polygon | list[Polygon] | GeoArray | None = None,
+    rotation_symmetries: int | list[int] | IdxArray | None = None,
+    reflection_symmetries: bool | list[bool] | BoolArray | None = None,
+    rotation_counts: int | list[int] | IdxArray | None = None,
+    virtual_buffers: DistArray | list[float] | float | None = None,
+    simulation_type: DosingSchemeStrs = "sequential",
+) -> tuple[GeoArray, IdxArray, BoolArray, IdxArray, DistArray]:
     """Initialise run parameters.
 
     :param molecules_list: 2D Molecule footprints.
     :param rotation_symmetries: Rotation symmetries of the molecules.
     :param reflection_symmetries: Reflection symmetries of the molecules.
     :param rotation_counts: Number of rotations.
+    :param virtual_buffers: Virtual buffers for molecules.
     :param simulation_type: Type of dosing scheme.
     :return: List of molecules, rotation symmetries, reflection symmetries, rotation counts.
     :raises ValueError: If the requested `simulation_type` does not exist.
@@ -376,6 +391,7 @@ def _initialise_run_parameters(
     rotation_symmetries = [1] if rotation_symmetries is None else rotation_symmetries
     reflection_symmetries = [False] if reflection_symmetries is None else reflection_symmetries
     rotation_counts = [360] if rotation_counts is None else rotation_counts
+    virtual_buffers = [0.0] if virtual_buffers is None else virtual_buffers
     if simulation_type not in {"sequential", "codosing", "cascade"}:
         errmsg = "The simulation type must be either 'sequential', 'codosing', or 'cascade'."
         raise ValueError(errmsg)
@@ -384,13 +400,15 @@ def _initialise_run_parameters(
     rot_symmetries = _turn_into_list(rotation_symmetries, int)
     refl_symmetries = _turn_into_list(reflection_symmetries, bool)
     rot_counts = _turn_into_list(rotation_counts, int)
+    virt_buffers = _turn_into_list(virtual_buffers, float)
 
     mol_list_size = mol_array.size
     rot_syms = _repeater(rot_symmetries, mol_list_size)
     refl_syms = _repeater(refl_symmetries, mol_list_size)
     rot_cnts = _repeater(rot_counts, mol_list_size)
+    virt_buffers = _repeater(virt_buffers, mol_list_size)
 
-    return mol_array, rot_syms, refl_syms, rot_cnts
+    return mol_array, rot_syms, refl_syms, rot_cnts, virt_buffers
 
 
 @overload
@@ -494,12 +512,6 @@ def _repeater(orig_array: Tarray, comparison_len: int) -> Tarray:
 
 
 def _error_checker(
-    molecules_list: GeoArray,
-    rotation_symmetries: IdxArray,
-    reflection_symmetries: BoolArray,
-    rotation_counts: IdxArray,
-    simulation_type: str,
-    dosing_distribution: list[float] | DistArray | None = None,
     boundary_condition: str | None = None,
     site_x_coords: DistArray | None = None,
     site_y_coords: DistArray | None = None,
@@ -508,12 +520,6 @@ def _error_checker(
 ) -> bool:
     """Check the errors. Returns bool denoting custom grid (False if grid is not custom).
 
-    :param molecules_list: list of molecules.
-    :param rotation_symmetries: rotation symmetries.
-    :param reflection_symmetries: reflection symmetries.
-    :param rotation_counts: rotation counts.
-    :param simulation_type: simulation type.
-    :param dosing_distribution: dosing distribution.
     :param boundary_condition: boundary condition.
     :param site_x_coords: site x coordinates.
     :param site_y_coords: site y coordinates.
@@ -526,18 +532,6 @@ def _error_checker(
         3) if the provided boundary condition is not supported,
         4) if the custom grid x/y coordinates/boundaries are not all empty or not all provided.
     """
-    if not len(molecules_list) == len(rotation_symmetries) == len(reflection_symmetries) == len(rotation_counts):
-        errmsg = "Number of molecules, symmetries, and/or rotation counts do not match."
-        raise ValueError(errmsg)
-
-    if (
-        simulation_type == "codosing"
-        and dosing_distribution is not None
-        and len(molecules_list) != len(dosing_distribution)
-    ):
-        errmsg = "Dosing distribution must be the same length as the molecule list."
-        raise ValueError(errmsg)
-
     if boundary_condition is not None and boundary_condition not in {"soft", "hard", "periodic"}:
         errmsg = "Boundary condition must be either 'soft', 'hard', 'periodic', or None."
         raise ValueError(errmsg)
@@ -637,6 +631,52 @@ def _select_and_run(
             errmsg = f"Simulation type {simulation_type!r}, rejected_flux = {include_rejected_flux!r} are unsupported."
             raise ValueError(errmsg)
     return all_flux, phis
+
+
+class MoleculeInputValidator(BaseModel):
+    """Validate input for the molecules: symmetries and more."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    molecules_list: list[Polygon] | GeoArray
+    rotation_symmetries: list[int] | IdxArray
+    reflection_symmetries: list[bool] | BoolArray
+    rotation_counts: list[int] | IdxArray
+    virtual_buffers: list[float] | DistArray
+    simulation_type: str
+    dosing_distribution: list[float] | DistArray | None = None
+
+    @model_validator(mode="after")
+    def check_matching_lengths(self) -> Self:
+        """Check whether all lists/arrays are equal in length."""
+        fields = {
+            "molecules_list": self.molecules_list,
+            "rotation_symmetries": self.rotation_symmetries,
+            "reflection_symmetries": self.reflection_symmetries,
+            "rotation_counts": self.rotation_counts,
+            "virtual_buffers": self.virtual_buffers,
+        }
+
+        if self.simulation_type == "codosing":
+            if self.dosing_distribution is None:
+                errmsg = "'dosing_scheme' is required when boundary_condition is 'codosing'."
+                raise ValueError(errmsg)
+            fields["dosing_scheme"] = self.dosing_distribution
+
+        for name, val in fields.items():
+            if isinstance(val, np.ndarray) and val.ndim != 1:
+                errmsg = f"'{name}' must be a 1D array, got {val.ndim}D."
+                raise ValueError(errmsg)
+
+        sizes = {name: len(val) for name, val in fields.items()}
+        if len(set(sizes.values())) != 1:
+            errmsg = f"Input lengths must match, got: {sizes}"
+            raise ValueError(errmsg)
+
+        return self
+
+
+MoleculeInputValidator.model_rebuild()
 
 
 def show_surface(  # noqa: PLR0917, PLR0913
