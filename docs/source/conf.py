@@ -6,6 +6,8 @@ from pathlib import Path
 
 from sphinx_pyproject import SphinxConfig
 
+import adsorpy.types as _types
+
 # Configuration file for the Sphinx documentation builder.
 #
 # For the full list of built-in configuration values, see the documentation:
@@ -44,10 +46,10 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3/", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest/", None),
     "shapely": ("https://shapely.readthedocs.io/en/stable/", None),
-    # "numba": ("https://numba.readthedocs.io/en/stable/", None),
     "matplotlib": ("https://matplotlib.org/stable/", None),
     "rtree": ("https://rtree.readthedocs.io/en/latest/", None),
     "pyside6": ("https://doc.qt.io/qtforpython-6/", None),
+    "numpydantic": ("https://numpydantic.readthedocs.io/en/stable/", None),
 }
 
 sd_custom_directives = {
@@ -75,6 +77,15 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "scripts/*.rst"]
 automodule_path = [""]
 automodule_members = True
 autoclass_content = "both"
+
+
+autodoc_type_aliases = {
+    name: f"adsorpy.types.{name}"
+    for name, obj in vars(_types).items()
+    if not name.startswith("_")
+    and name[0].isupper()
+    and getattr(obj, "__module__", None) in (None, "adsorpy.types", "typing", "numpydantic.ndarray")
+}
 
 
 autodoc_default_options = {
