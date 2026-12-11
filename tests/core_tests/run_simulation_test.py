@@ -13,6 +13,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 from hypothesis.strategies import SearchStrategy
+from numpydantic.ndarray import NDArray
 from pydantic import ValidationError
 from shapely import Polygon
 from shapely.ops import orient
@@ -471,7 +472,9 @@ def test_turn_into_list_properties(
     """
     # Define nested strategies based on the primitive type
     list_strategy = st.lists(element_strategy, min_size=0, max_size=100)
-    ndarray_strategy = arrays(dtype=expected_dtype, shape=st.integers(min_value=0, max_value=100))
+    ndarray_strategy: SearchStrategy[NDArray[tuple[int], type]] = (
+        arrays(dtype=expected_dtype, shape=st.integers(min_value=0, max_value=100))
+    )
 
     @given(st.one_of(element_strategy, list_strategy, ndarray_strategy))
     def run_property_test(val_or_list_or_array: object) -> None:
