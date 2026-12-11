@@ -147,7 +147,7 @@ lint = [
     "tach==0.35.3",
     "slotscheck==0.21.0",
     "pyside6-stubs==6.7.3.0",
-    "types-shapely>=2.2.0.20261122",
+    "types-shapely>=2.2.0.20261204",
 ]
 docs = [
     "sphinx>=9.0.0",
