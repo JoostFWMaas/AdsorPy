@@ -104,10 +104,10 @@ def calculate_square_distance(
 
 
 def check_outer_radius(
-    distance_squared: DistArray,
+    distance_squared: FloatArray,
     mol_gr_idx: IdxArray,
     near_index: IdxArray,
-    circumradii: DistArray,
+    circumradii: FloatArray,
 ) -> tuple[np.bool_, IdxArray, FloatArray]:
     """Check whether the outer radius is clear.
 

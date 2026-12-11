@@ -71,6 +71,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "numpydantic" },
     { name = "pydantic" },
     { name = "pydantic-extra-types" },
     { name = "pyside6" },
@@ -168,6 +169,7 @@ requires-dist = [
     { name = "h5py", marker = "extra == 'gui-deps'", specifier = ">=3.16.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.4.6" },
+    { name = "numpydantic", specifier = ">=2.0.1" },
     { name = "pandas", marker = "extra == 'gui-deps'", specifier = ">=3.1.0" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-extra-types", specifier = ">=2.11.1" },
@@ -2359,6 +2361,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/71/1b/68f54066eb445a98e7c677863d1ece9667151f8d8565eea5860d8445fb72/numpy-2.5.5-cp314-cp314t-win32.whl", hash = "sha256:dec156cda7322bcb1479ca992794705fe226a911b0ffebe13bff97fa1f3be63c", size = 6350011, upload-time = "2026-11-15T21:31:36.491Z" },
     { url = "https://files.pythonhosted.org/packages/58/29/c57eca063b680b23c0ca8d07789b3011a9e962fd4994a656b11f7a21226e/numpy-2.5.5-cp314-cp314t-win_amd64.whl", hash = "sha256:84dfb1611993a3525b250c955b1e2ebab6ce0ed36e4ab4dd5746432dd362fb5d", size = 12909875, upload-time = "2026-11-15T21:31:38.311Z" },
     { url = "https://files.pythonhosted.org/packages/72/06/70b2717589eb8ba57bce789c0f1e477fc5869c720fa0ad444e31fb9aef55/numpy-2.5.5-cp314-cp314t-win_arm64.whl", hash = "sha256:567994389edd2963b643d63d826138402a63401176f1daf84dbb3204eb838b39", size = 10899621, upload-time = "2026-11-15T21:31:40.518Z" },
+]
+
+[[package]]
+name = "numpydantic"
+version = "2.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/01/2f/9ffc1485b32f44d080e3d33a029fa050a42f6f160d9cc209ebe203c9ebb6/numpydantic-2.0.1.tar.gz", hash = "sha256:94dbfc95e13100fe7e57bf920ef8924265f0b1c133167c6993151ba2c9e6fdf7", size = 121486, upload-time = "2026-12-01T00:27:09.181Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/d7/2ac8f3ddaffbf46cce587631b8c76115e385815154e028722456c3fd3018/numpydantic-2.0.1-py3-none-any.whl", hash = "sha256:12956f543bea6bc1017c03159486a7f0414c4491208c6c98d4c9ae48267b7893", size = 89064, upload-time = "2026-12-01T00:27:07.967Z" },
 ]
 
 [[package]]

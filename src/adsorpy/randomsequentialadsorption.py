@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
+    from numpydantic.ndarray import NDArray
 
     from adsorpy.rsa_config import RsaConfig  # Config of the simulation.
     from adsorpy.types import (
@@ -209,20 +210,20 @@ class BoundaryParameters:
         )
 
         # Hard boundary parameters:
-        self.hard_inner: BoolArray = np.empty(0, dtype=np.bool_)
+        self.hard_inner: BoolArray = np.empty(0, dtype=bool)
         self.molecules_bounding_coords: np.ndarray[tuple[int, Literal[4]], np.dtype[np.float64]] = np.empty(
             (rot_cnt, 4),
             dtype=np.float64,
         )
-        self.allowed_idx: IdxArray = np.arange(rot_cnt, dtype=np.int64)
-        self.allowed_bools: BoolArray = np.ones(rot_cnt, dtype=np.bool_)
+        self.allowed_idx: IdxArray = np.arange(0, rot_cnt, dtype=np.int64)
+        self.allowed_bools: BoolArray = np.ones(rot_cnt, dtype=bool)
 
         # Periodic boundary parameters:
         self.extended_grid: CoordsArray = np.empty((2, 0), dtype=np.float64)
         self.extended_occupied_by: IdxArray = np.empty(0, dtype=np.int64)
         self.extended_idx: IdxArray = np.empty(0, dtype=np.int64)
-        self.close_to_edge: BoolArray = np.empty(0, dtype=np.bool_)
-        self.extended_vacant: BoolArray = np.empty(0, dtype=np.bool_)
+        self.close_to_edge: BoolArray = np.empty(0, dtype=bool)
+        self.extended_vacant: BoolArray = np.empty(0, dtype=bool)
         self.edge_flag: bool = False
         self.mirror_counter: int = 0
         self.mirrors: IdxArray = np.empty(0, dtype=np.int64)
@@ -441,7 +442,7 @@ class MoleculeGroup:
         stickprob = sticking_probability
         self.sticking_probability: float = self.config.sticking_probability if stickprob is None else stickprob
 
-        self.vacant: BoolArray = np.ones(site_count, dtype=np.bool_)
+        self.vacant: BoolArray = np.ones(site_count, dtype=bool)
         self.vacancy_count: int = site_count
 
         self.bp: BoundaryParameters = BoundaryParameters(
@@ -1975,7 +1976,7 @@ class MoleculeData:
         :param fillvals: The values with which the columns will be filled.
         :return: The new structured array.
         """
-        struct_array: np.ndarray[tuple[int], np.dtype[np.void]] = np.empty(shape=size, dtype=nameddtypes)
+        struct_array = cast("NDArray[tuple[int], np.void]", np.empty(shape=size, dtype=nameddtypes))
         if isinstance(fillvals[-1], list):
             struct_array[:]["exists"] = fillvals[0]
             for num, _ in enumerate(struct_array):

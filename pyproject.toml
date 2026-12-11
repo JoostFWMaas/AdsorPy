@@ -71,6 +71,7 @@ dependencies = [
     "typing-extensions>=4.16.0",
     "frozendict>=2.5.1; python_version <= '3.14'",  # This exists in default Python starting 3.15.
     "gemmi>=0.7.5",
+    "numpydantic>=2.0.1",
 ]
 
 
@@ -284,7 +285,7 @@ ignore_missing_imports = true
 strict = true
 disallow_any_explicit = true
 exclude = ['/[sS]cripts']
-plugins = ["pydantic.mypy"]
+plugins = ["pydantic.mypy", "numpydantic.mypy"]
 allow_untyped_decorators = true
 native_parser = true
 show_error_end = true
