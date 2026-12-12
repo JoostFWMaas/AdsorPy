@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Test the `randomsequentialadsorption.py` module."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -14,14 +15,15 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 from hypothesis.strategies import SearchStrategy
 from numpy.random import PCG64DXSM, Generator  # New random generator.
-from shapely import Polygon
+from shapely import Polygon, box
 
 # from scipy.spatial.distance import cdist
 import adsorpy.molecule_lib as mol  # Homebrew lib of molecules.
 import adsorpy.randomsequentialadsorption as rsarun
+from adsorpy.randomsequentialadsorption import VirtualMolecules
 from adsorpy.rsa_calculator import squared_cdist
 from adsorpy.rsa_config import RsaConfig  # Config of the simulation.
-from adsorpy.types import BoundaryConditionStrs, CoordsArray, GeoArray, SurfaceStrs
+from adsorpy.types import BoundaryConditionStrs, CoordsArray, DistArray, GeoArray, SurfaceStrs
 
 
 class ExampleSimulation:
@@ -700,3 +702,26 @@ def test_check_if_overlap_fails_with_overlap(mock_simulator: rsarun.Simulator, m
     result = mock_simulator.check_if_overlap()
 
     assert result is True
+
+
+def test_check_virtualmolecules_generation(subtests: pytest.Subtests) -> None:
+    """Check whether VirtualMolecules creates molecules correctly.
+
+    :param subtests: pytest subtests fixture.
+    """
+    base_molecule: GeoArray = np.array([box(-2, -2, 2, 2)])
+    buffers: DistArray = np.linspace(-1, 1, 5)
+
+    comparison: Callable[[float, float], bool]
+
+    for buffer in buffers:
+        if buffer < 0:
+            comparison = np.less
+        elif buffer > 0:
+            comparison = np.greater
+        else:
+            comparison = np.equal
+
+        with subtests.test(buffer=buffer):
+            vir_mol = VirtualMolecules(buffer, base_molecule)
+            assert comparison(vir_mol.fit[0].area, vir_mol.orig[0].area)

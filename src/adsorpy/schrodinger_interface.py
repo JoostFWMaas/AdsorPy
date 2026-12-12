@@ -132,7 +132,7 @@ class ParallelogramSurfaceTransformer:
         """Transform points into the rectangle and record which indices moved.
 
         :param multipoint_src: MultiPoint collection for which the coordinates have to be transformed.
-        :returns: tuple:
+        :returns:
             1) Surface rectangle polygon.
             2) Transformed MultiPoint object.
         """
@@ -151,9 +151,11 @@ class ParallelogramSurfaceTransformer:
         """Use the cached mask to snap the points back to their original position.
 
         :param transformed_multipoint: MultiPoint collection of transformed surface sites.
-        :returns: tuple:
+        :returns:
             1) Surface parallelogram polygon.
             2) Restored MultiPoint object.
+
+        :raises ValueError: if inversion is attempted before forward shift has been performed.
         """
         if self._was_shifted_mask is None:
             errmsg = "Cannot invert: No forward transformation has been performed yet."

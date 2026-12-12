@@ -514,7 +514,10 @@ class VirtualMolecules:
     fit: GeoArray = field(init=False)
 
     def __post_init__(self) -> None:
-        """Convert original molecules into virtual molecules."""
+        """Convert original molecules into virtual molecules.
+
+        :raise ValueError: if the buff_val results in empty polygons.
+        """
         if self.buff_val:
             self.fit = np.array([cast("Polygon", poly).buffer(self.buff_val) for poly in self.orig])
             prepare(self.fit)

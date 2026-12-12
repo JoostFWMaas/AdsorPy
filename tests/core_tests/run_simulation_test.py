@@ -15,7 +15,7 @@ from hypothesis.extra.numpy import arrays
 from hypothesis.strategies import SearchStrategy
 from numpydantic.ndarray import NDArray
 from pydantic import ValidationError
-from shapely import Polygon
+from shapely import Polygon, box
 from shapely.ops import orient
 
 from adsorpy.randomsequentialadsorption import Simulator
@@ -35,8 +35,11 @@ def rsa_config() -> RsaConfig:
 
 @pytest.fixture
 def default_polygon() -> Polygon:
-    """Fixture for a default polygon."""
-    return Polygon([(-5, -5), (5, -5), (5, 5), (-5, 5)])
+    """Fixture for a default polygon.
+
+    :returns: A default polygon shaped like a 10x10 square.
+    """
+    return box(-5, -5, 5, 5)
 
 
 def overlap_tester(simulator: Simulator) -> Literal[0]:
@@ -472,8 +475,9 @@ def test_turn_into_list_properties(
     """
     # Define nested strategies based on the primitive type
     list_strategy = st.lists(element_strategy, min_size=0, max_size=100)
-    ndarray_strategy: SearchStrategy[NDArray[tuple[int], type]] = (
-        arrays(dtype=expected_dtype, shape=st.integers(min_value=0, max_value=100))
+    ndarray_strategy: SearchStrategy[NDArray[tuple[int], type]] = arrays(
+        dtype=expected_dtype,
+        shape=st.integers(min_value=0, max_value=100),
     )
 
     @given(st.one_of(element_strategy, list_strategy, ndarray_strategy))
