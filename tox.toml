@@ -30,9 +30,9 @@ skip_install = true
 no_default_groups = true
 dependency_groups = ["lint"]
 commands = [
-#    ["ruff", "format", "."],
+    ["ruff", "format", "."],
     ["ruff", "check", "src", "tests",
-#        "--fix"
+        "--fix"
     ],
 ]
 
@@ -64,5 +64,6 @@ dependency_groups = ["test"]
 commands = [
     ["coverage", "combine"],
     ["coverage", "report", "-m"],
-    ["coverage", "xml"]
+    ["coverage", "html"],
+    ["coverage", "xml"],
 ]

@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import shapely
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
-from shapely import MultiPoint
+from shapely import MultiPoint, box
 from shapely.affinity import scale, skew, translate
 
 from adsorpy.run_simulation import run_simulation
@@ -117,3 +118,11 @@ def test_transformer_with_sheared_and_scaled_points(
         f"Molecules overlapped under inverse transform with "
         f"shear factor: {shear_factor} and scale factor: {scale_factor}"
     )
+
+
+def test_transform_inverse_points_error() -> None:
+    """Test whether the simulation gives an error correctly."""
+    square = box(0, 0, 1, 1)
+    transformer = ParallelogramSurfaceTransformer(square)
+    with pytest.raises(ValueError, match="No forward transformation has been performed yet"):
+        transformer.inverse_points(MultiPoint())

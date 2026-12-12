@@ -34,3 +34,22 @@ def test_molecule_parser(tmp_path: Path) -> None:
     output = MoleculeParser.from_json(file_path=mock_file)
 
     assert np.isclose(output.polygons[molname].area, disk.area, 0.01), "The disk should be restored close to original."
+
+
+def test_molecule_parser_valid_molecule(tmp_path: Path) -> None:
+    """Test the MoleculeParser class for molecules that do not require fixing.
+
+    :param tmp_path: Temporary directory path.
+    """
+    molname = "mol2"
+    disk = shapely.Point((0.0, 0.0)).buffer(1.0)
+    disk_coords = shapely.get_coordinates(disk)
+
+    mock_file = tmp_path / "mock_molecule.json"
+
+    with mock_file.open("w", encoding="utf-8") as f:
+        json.dump({molname: disk_coords.tolist()}, f)
+
+    output = MoleculeParser.from_json(file_path=mock_file)
+
+    assert np.equal(output.polygons[molname].area, disk.area), "The disk should be unaltered."
