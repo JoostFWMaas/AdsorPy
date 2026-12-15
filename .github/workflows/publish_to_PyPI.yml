@@ -10,9 +10,6 @@ concurrency:
   cancel-in-progress: true
 
 permissions: {}
-#  contents: read
-#  id-token: write
-#  security-events: write
 
 env:
   PACKAGE_NAME: adsorpy
@@ -70,9 +67,6 @@ jobs:
           - os: macos-arm
             # macos-14+ (including latest) are ARM64 runners
             runs-on: macos-latest
-#          - os: pyodide
-#            runs-on: ubuntu-latest
-#            platform: pyodide
 
     steps:
       - name: Harden runner
@@ -504,11 +498,6 @@ jobs:
       # ---------------------------------------------------------------------
       # UPLOAD STAGING ENVIRONMENT ARTIFACTS
       # ---------------------------------------------------------------------
-#      - name: Upload dist artifacts
-#        uses: actions/upload-artifact@v7.0.2
-#        with:
-#          name: python-dist-packages
-#          path: dist/
 
       - name: Upload checksum manifest file
         uses: actions/upload-artifact@v7.0.2
@@ -522,11 +511,6 @@ jobs:
           name: security-metadata
           path: attestations/
 
-#      - name: Parse Sigstore Bundle Provenance
-#        run: |
-#          set -euo pipefail
-#            # Extract the underlying raw DSSE Statement Envelope
-#            jq '.dsseEnvelope' attestations/sbom.cdx.json.intoto.jsonl > raw_provenance.json
 
       - name: Fetch dynamic SBOM ID
         id: fetch_id
@@ -544,19 +528,6 @@ jobs:
           SBOM_ID=$(echo "$RESPONSE" | jq -r '.items[0].sbom.id')
           echo "component_id=$SBOM_ID" >> "$GITHUB_OUTPUT"
 
-#      - name: Upload Cosign Signature Bundle
-#        env:
-#          ARTIFACT_ID: ${{ steps.fetch_id.outputs.component_id }}
-#          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
-#        run: |
-#          set -euo pipefail
-#
-#          # Detached Signature Verification
-#          curl -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
-#              -H "Authorization: Bearer $SBOMIFY_TOKEN" \
-#              -H "X-Signature-Type: cosign-bundle" \
-#              -H "Content-Type: application/json" \
-#              -d @cosign_bundle.json
 
       - name: Upload Cosign Signature Bundle to sbomify
         env:
@@ -582,10 +553,10 @@ jobs:
               -H "Content-Type: application/json" \
               --data-binary @attestations/sbom.cdx.json.intoto.jsonl
 
-      - name: Instant exit to check results
-        run: |
-          set -euo pipefail
-          exit 1
+#      - name: Instant exit to check results
+#        run: |
+#          set -euo pipefail
+#          exit 1
 
   # =========================================================================
   # 3. ATTEST SLSA: add SLSA attestation on a per-wheel basis
