@@ -236,12 +236,12 @@ jobs:
         uses: sbomify/sbomify-action@v26.11.0
         env:
           SBOM_FILE: sbom.cdx.json
+          OUTPUT_FILE: sbom.cdx.json
           UPLOAD: true
           COMPONENT_ID: "fnTHXhhCGZKB"
           COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
           COMPONENT_VERSION: ${{ github.ref_name }}
           PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
-          NORMALIZE_VERSION: true
           SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
