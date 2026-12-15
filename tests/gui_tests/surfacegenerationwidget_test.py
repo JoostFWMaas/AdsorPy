@@ -6,6 +6,7 @@ import io
 from typing import get_args
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 from pydantic import TypeAdapter
 from PySide6.QtCore import Qt
@@ -137,8 +138,10 @@ def test_generate_surface_success(surface_tab: SurfaceGeneration, qtbot: QtBot) 
         adapter = TypeAdapter(SurfaceParameters)
         adapter.validate_python(surface_tab.state.surface_params)
         assert isinstance(surface_tab.state.surface_params, dict)
-        assert surface_tab.state.surface_params["lattice_type"] == surf_type  # pyright: ignore[reportTypedDictNotRequiredAccess]
-        assert surface_tab.state.surface_params["site_count"] == site_count  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        assert "lattice_type" in surface_tab.state.surface_params
+        assert "site_count" in surface_tab.state.surface_params
+        assert surface_tab.state.surface_params["lattice_type"] == surf_type
+        assert surface_tab.state.surface_params["site_count"] == site_count
 
 
 def test_generate_surface_handles_malformed_seed_gracefully(surface_tab: SurfaceGeneration, qtbot: QtBot) -> None:
@@ -230,3 +233,69 @@ def test_error_method_displays_critical_message_box(surface_tab: SurfaceGenerati
 
         # Verify the modal container registered proper parenting, titles, and payloads
         mock_critical.assert_called_once_with(surface_tab, "Input Error", error_message_string)
+
+
+def test_generate_custom_surface_success(surface_tab: SurfaceGeneration, qtbot: QtBot) -> None:
+    """Verify successful execution updates shared application memory maps and calls the SVG load handle.
+
+    :param surface_tab: SurfaceGeneration widget.
+    :param qtbot: Mocks interaction.
+    """
+    lattice_a = 2.45
+    seed = 119
+    surface_tab.state.seed_input.setText(str(seed))
+    surface_tab.lattice_input.setValue(lattice_a)
+    surf_type = "custom"
+    surface_tab.surface_dropdown.setCurrentText(surf_type)
+    site_count = 35
+    surface_tab.site_count_input.setText(f"{site_count}")  # Sets base count variable to 35
+
+    # Force calculation to cache baseline count variables into self.surface_count
+    surface_tab._get_real_surface_site_count()
+
+    # Mock out the plotting pipeline and core graphics widget loaders
+    with (
+        patch("adsorpy.gui.show_surface") as mock_show_surface,
+        patch.object(surface_tab.svg_widget, "load") as mock_svg_load,
+        patch("adsorpy.gui.CustomSurfacePopup") as mock_custom_surface_popup,
+        patch(
+            "adsorpy.gui.make_unitcell_rectangular",
+            return_value=[np.linspace(0, 1), np.linspace(0, 1), 1.0, 1.0],
+        ) as mock_unitcell_rectifier,
+    ):
+        # Simulate physical button interaction
+        qtbot.mouseClick(surface_tab.generate_surface_button, Qt.MouseButton.LeftButton)
+
+        # Verify call parameters match application specifications
+        mock_custom_surface_popup.assert_called_once()
+        mock_show_surface.assert_called_once()
+        mock_unitcell_rectifier.assert_called_once()
+        _, kwargs = mock_show_surface.call_args
+
+        assert kwargs["lattice_type"] == surf_type
+        assert isinstance(kwargs["filepath"], io.BytesIO)
+        assert kwargs["svg_flag"] is True
+
+        # Verify the SVG loader method triggered
+        mock_svg_load.assert_called_once()
+
+        # Verify updated models successfully synchronised down into global memory
+        adapter = TypeAdapter(SurfaceParameters)
+        adapter.validate_python(surface_tab.state.surface_params)
+        assert isinstance(surface_tab.state.surface_params, dict)
+        assert "lattice_type" in surface_tab.state.surface_params
+        assert surface_tab.state.surface_params["lattice_type"] == surf_type
+
+
+def test_load_custom_surface_file_cancelled(surface_tab: SurfaceGeneration) -> None:
+    """Test user cancelling dialogue."""
+    with (
+        patch("adsorpy.gui.CustomSurfacePopup") as mock_popup_cls,
+        patch("adsorpy.gui.make_unitcell_rectangular") as mock_make_cell,
+    ):
+        mock_dialog = MagicMock()
+        mock_dialog.exec.return_value = False
+        mock_popup_cls.return_value = mock_dialog
+
+        surface_tab.load_custom_surface_file()
+        mock_make_cell.assert_not_called()

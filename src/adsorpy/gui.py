@@ -92,6 +92,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGridLayout,
     QGroupBox,
@@ -2763,7 +2764,7 @@ class SurfaceGeneration(QWidget):
         if dialogue.exec():
             x_coords, y_coords, x_bbox, y_bbox = make_unitcell_rectangular(
                 Path(dialogue.file_input.text()),
-                dialogue.supercell_nums,
+                dialogue.get_supercell_nums(),
                 dialogue.atom_filter.text(),
                 dialogue.surface_thickness.value(),
             )
@@ -2872,56 +2873,62 @@ class CustomSurfacePopup(QDialog):
     """Generate a custom surface from a CIF file."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        """Inititalise the custom surface generation."""
+        """Initialise the custom surface generation."""
         super().__init__(parent)
         self.setWindowTitle("Custom Surface Parameters")
 
         layout = QVBoxLayout(self)
-        supercell_spinboxes_layout = QHBoxLayout()
-        self.supercell_nums: tuple[PositiveInt, PositiveInt, PositiveInt] = (1, 1, 1)
-        labels = ("xn=", "yn=", "zn=")
 
-        self.supercell_spinboxes = []
-        for ii, label in zip(self.supercell_nums, labels, strict=True):
-            sb = QSpinBox()
-            sb.setMinimum(1)
-            sb.setMaximum(999)
-            sb.setValue(ii)
-            sb.valueChanged.connect(self.update_supercell_nums)
-            text_label = QLabel(label)
-            supercell_spinboxes_layout.addWidget(text_label)
-            supercell_spinboxes_layout.addWidget(sb)
-            self.supercell_spinboxes.append(sb)
-
+        # File picker
         self.file_input = FilePickerWidget(parent=self, file_type="CIF File (*.cif)")
         layout.addWidget(self.file_input)
-        layout.addLayout(supercell_spinboxes_layout)
 
-        atom_layout = QHBoxLayout()
-        atom_layout.addWidget(QLabel("Filter atoms:"))
+        # Supercell spinboxes
+        supercell_layout = QHBoxLayout()
+        labels = ("xn=", "yn=", "zn=")
+        self.supercell_spinboxes: list[QSpinBox] = []
+
+        for label in labels:
+            sb = QSpinBox()
+            sb.setRange(1, 999)
+            sb.setValue(1)
+            supercell_layout.addWidget(QLabel(label))
+            supercell_layout.addWidget(sb)
+            self.supercell_spinboxes.append(sb)
+
+        layout.addLayout(supercell_layout)
+
+        # Form layout for aligned parameters
+        form_layout = QFormLayout()
+
         self.atom_filter = QLineEdit()
-        atom_layout.addWidget(self.atom_filter)
-        layout.addLayout(atom_layout)
+        self.atom_filter.setPlaceholderText("e.g., Au, O (leave blank for all)")
+        form_layout.addRow("Filter atoms:", self.atom_filter)
 
-        thickness_layout = QHBoxLayout()
-        thickness_layout.addWidget(QLabel("Surface thickness:"))
         self.surface_thickness = QDoubleSpinBox()
-        self.surface_thickness.setValue(99)
-        thickness_layout.addWidget(self.surface_thickness)
-        layout.addLayout(thickness_layout)
+        self.surface_thickness.setRange(0.1, 9999.0)
+        self.surface_thickness.setValue(99.0)
+        form_layout.addRow("Surface thickness:", self.surface_thickness)
 
+        layout.addLayout(form_layout)
+
+        # Dialogue buttons
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
+        buttons.accepted.connect(self.validate_and_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def validate_and_accept(self) -> None:
+        """Ensure a file is selected before accepting the dialogue."""
+        if not self.file_input.text():
+            QMessageBox.warning(self, "Missing File", "Please select a CIF file first.")
+            return
+        self.accept()
+
     def get_supercell_nums(self) -> tuple[int, int, int]:
         """Return the current supercell values as a tuple."""
-        return cast("tuple[int, int, int]", tuple(sb.value() for sb in self.supercell_spinboxes))
-
-    def update_supercell_nums(self) -> None:
-        """Update the stored supercell tuple when a spinbox changes."""
-        self.supercell_nums = self.get_supercell_nums()
+        x, y, z = (sb.value() for sb in self.supercell_spinboxes)
+        return (x, y, z)
 
 
 def _make_horizontal_line() -> QFrame:

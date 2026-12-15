@@ -663,11 +663,6 @@ class MoleculeInputValidator(BaseModel):
                 raise ValueError(errmsg)
             fields["dosing_scheme"] = self.dosing_distribution
 
-        for name, val in fields.items():
-            if isinstance(val, np.ndarray) and val.ndim != 1:
-                errmsg = f"'{name}' must be a 1D array, got {val.ndim}D."
-                raise ValueError(errmsg)
-
         sizes = {name: len(val) for name, val in fields.items()}
         if len(set(sizes.values())) != 1:
             errmsg = f"Input lengths must match, got: {sizes}"

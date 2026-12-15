@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Test the `run_simulation()` function."""
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from shapely.ops import orient
 
 from adsorpy.randomsequentialadsorption import Simulator
 from adsorpy.rsa_config import RsaConfig
-from adsorpy.run_simulation import _select_and_run, _turn_into_list, run_simulation
+from adsorpy.run_simulation import MoleculeInputValidator, _select_and_run, _turn_into_list, run_simulation
 from adsorpy.types import BoundaryConditionStrs, DistArray, SurfaceStrs
 
 SEED = 123654789
@@ -526,3 +527,33 @@ def test_unsupported_target_type() -> None:
     """Test whether unsupported target_type raises an error."""
     with pytest.raises(TypeError, match="Unsupported target type"):
         _turn_into_list({"a": 1}, dict)  # pyright: ignore[reportCallIssue]
+
+
+def test_codosing_requires_dosing_distribution() -> None:
+    """Test codosing without dosing_distribution."""
+    with pytest.raises(ValidationError, match="'dosing_scheme' is required"):
+        MoleculeInputValidator(
+            molecules_list=[Polygon([(0, 0), (1, 0), (0, 1)])],
+            rotation_symmetries=[1],
+            reflection_symmetries=[False],
+            rotation_counts=[1],
+            virtual_buffers=[0.0],
+            simulation_type="codosing",
+            dosing_distribution=None,
+        )
+
+
+def test_rejects_multidimensional_array() -> None:
+    """Test field passed as a 2D numpy array when 1D is required."""
+    with pytest.raises(
+        ValidationError,
+        match=re.escape("Value error, Invalid shape! expected shape (<class 'int'>,), got shape (2, 1)"),
+    ):
+        MoleculeInputValidator(
+            molecules_list=[Polygon([(0, 0), (1, 0), (0, 1)])],
+            rotation_symmetries=np.array([[1], [2]]),
+            reflection_symmetries=[False],
+            rotation_counts=[1],
+            virtual_buffers=[0.0],
+            simulation_type="sequential",
+        )
