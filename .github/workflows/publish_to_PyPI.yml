@@ -512,11 +512,32 @@ jobs:
           path: attestations/
 
 
+      - name: Get OIDC token from GitHub for Sbomify
+        id: oidc
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const token = await core.getIDToken('sbomify.com')
+            core.setSecret(token)
+            core.setOutput('token', token)
+
+      - name: Exchange for sbomify token
+        id: sbomify
+        run: |
+          set -euo pipefail
+          RESP=$(curl -sS -X POST \
+            -H "Authorization: Bearer ${{ steps.oidc.outputs.token }}" \
+            -H "Content-Type: application/json" \
+            -d '{"component_id": "fnTHXhhCGZKB"}' \
+            https://app.sbomify.com/api/v2/auth/oidc/github/exchange)
+          echo "::add-mask::$(echo "$RESP" | jq -r '.access_token')"
+          echo "token=$(echo "$RESP" | jq -r '.access_token')" >> "$GITHUB_OUTPUT"
+
       - name: Fetch dynamic SBOM ID
         id: fetch_id
         env:
           COMPONENT_ID: "fnTHXhhCGZKB"
-          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}  # Note to self: will expire in 90 days.
+          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
         run: |
           set -euo pipefail
 
@@ -532,7 +553,7 @@ jobs:
       - name: Upload Cosign Signature Bundle to sbomify
         env:
           ARTIFACT_ID: ${{ steps.fetch_id.outputs.component_id }}
-          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}  # Note to self: will expire in 90 days.
+          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
         run: |
           set -euo pipefail
           curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
@@ -544,7 +565,7 @@ jobs:
       - name: Upload Provenance to sbomify
         env:
           ARTIFACT_ID: ${{ steps.fetch_id.outputs.component_id }}
-          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}  # Note to self: will expire in 90 days.
+          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
         run: |
           set -euo pipefail
 
