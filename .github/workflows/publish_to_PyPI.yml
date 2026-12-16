@@ -570,7 +570,7 @@ jobs:
         run: |
           set -euo pipefail
           HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.txt -X POST \
-            "https://sbomify.com" \
+            "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
             -H "Authorization: Bearer $SBOMIFY_TOKEN" \
             -H "X-Signature-Type: cosign-bundle" \
             -H "Content-Type: application/json" \
