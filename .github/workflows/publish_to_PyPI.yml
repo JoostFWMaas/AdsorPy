@@ -543,14 +543,11 @@ jobs:
           name: security-metadata
           path: attestations/
 
-
-
-
       - name: Fetch dynamic SBOM ID
         id: fetch_id
         env:
           COMPONENT_ID: "fnTHXhhCGZKB"
-          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
+          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -566,33 +563,33 @@ jobs:
       - name: Upload Cosign Signature Bundle to sbomify
         env:
           ARTIFACT_ID: ${{ steps.fetch_id.outputs.component_id }}
-          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
+          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
         run: |
+          #          set -euo pipefail
+          #          HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.txt -X POST \
+          #            "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
+          #            -H "Authorization: Bearer $SBOMIFY_TOKEN" \
+          #            -H "X-Signature-Type: cosign-bundle" \
+          #            -H "Content-Type: application/json" \
+          #            --data-binary @sbom.cdx.json.sigstore.json)
+          #
+          #          if [ "$HTTP_CODE" -ge 300 ]; then
+          #            echo "❌ Signature upload failed (HTTP $HTTP_CODE): $(cat response.txt)"
+          #            exit 1
+          #          fi
+          #          echo "✅ Signature uploaded (HTTP $HTTP_CODE)"
+          #        run: |
           set -euo pipefail
-          HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.txt -X POST \
-            "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
+          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
             -H "Authorization: Bearer $SBOMIFY_TOKEN" \
             -H "X-Signature-Type: cosign-bundle" \
             -H "Content-Type: application/json" \
-            --data-binary @sbom.cdx.json.sigstore.json)
-
-          if [ "$HTTP_CODE" -ge 300 ]; then
-            echo "❌ Signature upload failed (HTTP $HTTP_CODE): $(cat response.txt)"
-            exit 1
-          fi
-          echo "✅ Signature uploaded (HTTP $HTTP_CODE)"
-#        run: |
-#          set -euo pipefail
-#          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
-#            -H "Authorization: Bearer $SBOMIFY_TOKEN" \
-#            -H "X-Signature-Type: cosign-bundle" \
-#            -H "Content-Type: application/json" \
-#            --data-binary @sbom.cdx.json.sigstore.json
+            --data-binary @sbom.cdx.json.sigstore.json
 
       - name: Upload Provenance to sbomify
         env:
           ARTIFACT_ID: ${{ steps.fetch_id.outputs.component_id }}
-          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
+          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
         run: |
           set -euo pipefail
 
