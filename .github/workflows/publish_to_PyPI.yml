@@ -569,11 +569,25 @@ jobs:
           SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
         run: |
           set -euo pipefail
-          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
+          HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.txt -X POST \
+            "https://sbomify.com" \
             -H "Authorization: Bearer $SBOMIFY_TOKEN" \
             -H "X-Signature-Type: cosign-bundle" \
             -H "Content-Type: application/json" \
-            --data-binary @sbom.cdx.json.sigstore.json
+            --data-binary @sbom.cdx.json.sigstore.json)
+
+          if [ "$HTTP_CODE" -ge 300 ]; then
+            echo "❌ Signature upload failed (HTTP $HTTP_CODE): $(cat response.txt)"
+            exit 1
+          fi
+          echo "✅ Signature uploaded (HTTP $HTTP_CODE)"
+#        run: |
+#          set -euo pipefail
+#          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
+#            -H "Authorization: Bearer $SBOMIFY_TOKEN" \
+#            -H "X-Signature-Type: cosign-bundle" \
+#            -H "Content-Type: application/json" \
+#            --data-binary @sbom.cdx.json.sigstore.json
 
       - name: Upload Provenance to sbomify
         env:
