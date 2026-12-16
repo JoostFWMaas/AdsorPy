@@ -299,6 +299,38 @@ jobs:
           sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
           EOF
 
+
+      - name: Get OIDC token from GitHub for Sbomify
+        id: oidc
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const token = await core.getIDToken('sbomify.com')
+            core.setSecret(token)
+            core.setOutput('token', token)
+
+
+      - name: Exchange for sbomify token
+        id: sbomify
+        env:
+          COMPONENT_ID: "fnTHXhhCGZKB"
+          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
+          ENDPOINT: "https://app.sbomify.com/api/v2/auth/oidc/github/exchange"
+        run: |
+          set -euo pipefail
+          PAYLOAD=$(jq -n --arg cid "$COMPONENT_ID" '{component_id: $cid}')
+
+          RESP=$(curl -fsS -X POST \
+            -H "Authorization: Bearer $OIDC_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD" \
+            $ENDPOINT)
+
+          TOKEN=$(echo "$RESP" | jq -er '.access_token')
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+
       - name: Upload compliant SBOM to sbomify
         uses: sbomify/sbomify-action@v26.11.0
         env:
@@ -309,7 +341,7 @@ jobs:
           COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
           COMPONENT_VERSION: ${{ github.ref_name }}
           PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
-          SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
+          SBOMIFY_TOKEN: ${{ steps.sbomify.outputs.token }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Cosign
@@ -512,26 +544,7 @@ jobs:
           path: attestations/
 
 
-      - name: Get OIDC token from GitHub for Sbomify
-        id: oidc
-        uses: actions/github-script@v9.0.0
-        with:
-          script: |
-            const token = await core.getIDToken('sbomify.com')
-            core.setSecret(token)
-            core.setOutput('token', token)
 
-      - name: Exchange for sbomify token
-        id: sbomify
-        run: |
-          set -euo pipefail
-          RESP=$(curl -sS -X POST \
-            -H "Authorization: Bearer ${{ steps.oidc.outputs.token }}" \
-            -H "Content-Type: application/json" \
-            -d '{"component_id": "fnTHXhhCGZKB"}' \
-            https://app.sbomify.com/api/v2/auth/oidc/github/exchange)
-          echo "::add-mask::$(echo "$RESP" | jq -r '.access_token')"
-          echo "token=$(echo "$RESP" | jq -r '.access_token')" >> "$GITHUB_OUTPUT"
 
       - name: Fetch dynamic SBOM ID
         id: fetch_id
