@@ -386,6 +386,53 @@ jobs:
           PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
           NORMALIZE_VERSION: true
 
+      - name: Embed JSF Author Signature in SBOM
+        env:
+          SBOM_SIGNING_PRIVATE_KEY: ${{ secrets.SBOM_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          .venv/bin/python - <<'EOF'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+          import rfc8785
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+          pem_key = os.environ["SBOM_SIGNING_PRIVATE_KEY"].strip()
+          private_key = serialization.load_pem_private_key(pem_key.encode("utf-8"), password=None)
+          pub_nums = private_key.public_key().public_numbers()
+
+          def b64url(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          sbom_path = Path("sbom.cdx.json")
+          sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
+          sbom.pop("signature", None)
+
+          canonical_bytes = rfc8785.dumps(sbom)
+          der_sig = private_key.sign(canonical_bytes, ec.ECDSA(hashes.SHA256()))
+          r, s = decode_dss_signature(der_sig)
+          raw_sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+          sbom["signature"] = {
+              "algorithm": "ES256",
+              "publicKey": {
+                  "kty": "EC",
+                  "crv": "P-256",
+                  "x": b64url(pub_nums.x.to_bytes(32, "big")),
+                  "y": b64url(pub_nums.y.to_bytes(32, "big")),
+              },
+              "value": b64url(raw_sig),
+          }
+
+          sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
+          print("✅ Embedded CycloneDX JSF ES256 signature block into sbom.cdx.json")
+          EOF
+
+
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.4
 
