@@ -276,7 +276,7 @@ jobs:
         run: |
           set -euo pipefail
           .venv/bin/python - <<'EOF'
-          import hashlib, json, urllib.request
+          import hashlib, json, re, urllib.request
           from pathlib import Path
           from urllib.parse import urlparse
 
@@ -366,6 +366,12 @@ jobs:
                   ref = resolve_source_ref(name, version)
                   if ref:
                       ext_refs.append(ref)
+
+              for lic in comp.get("licenses", []):
+                  l_obj = lic.get("license", {})
+                  if "id" in l_obj and l_obj["id"] in ("non-standard", "PSFL", "BSD License"):
+                      sanitized = re.sub(r"[^A-Za-z0-9.-]", "-", l_obj["id"])
+                      l_obj["id"] = f"LicenseRef-{sanitized}"
 
           sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
           EOF
@@ -554,6 +560,7 @@ jobs:
           SBOM_FILE: attestations/sbom.cdx.json
           OUTPUT_FILE: attestations/sbom.cdx.json
           UPLOAD: true
+          NORMALIZE_VERSION: true
           COMPONENT_ID: "fnTHXhhCGZKB"
           COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
           COMPONENT_VERSION: ${{ github.ref_name }}
@@ -582,7 +589,7 @@ jobs:
           SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
         run: |
           set -euo pipefail
-          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
+          curl --fail-with-body -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/signature" \
             -H "Authorization: Bearer $SBOMIFY_TOKEN" \
             -H "X-Signature-Type: cosign-bundle" \
             -H "Content-Type: application/json" \
@@ -594,7 +601,7 @@ jobs:
           SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
         run: |
           set -euo pipefail
-          curl -f -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/provenance" \
+          curl --fail-with-body -s -X POST "https://app.sbomify.com/api/v2/artifacts/$ARTIFACT_ID/provenance" \
             -H "Authorization: Bearer $SBOMIFY_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @attestations/sbom.cdx.json.intoto.jsonl
