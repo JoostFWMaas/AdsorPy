@@ -137,7 +137,13 @@ jobs:
     name: Merge & Report Coverage
     needs: test
     runs-on: ubuntu-latest
+
     steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@v7.0.1
 
       - name: Set up uv
