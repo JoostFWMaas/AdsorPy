@@ -370,8 +370,8 @@ jobs:
               for lic in comp.get("licenses", []):
                   l_obj = lic.get("license", {})
                   if "id" in l_obj and l_obj["id"] in ("non-standard", "PSFL", "BSD License"):
-                      sanitized = re.sub(r"[^A-Za-z0-9.-]", "-", l_obj["id"])
-                      l_obj["id"] = f"LicenseRef-{sanitized}"
+                      sanitized = re.sub(r"[^A-Za-z0-9.-]", "-", l_obj.pop("id"))
+                      l_obj["name"] = f"LicenseRef-{sanitized}"
 
           sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
           EOF
@@ -563,7 +563,6 @@ jobs:
           NORMALIZE_VERSION: true
           COMPONENT_ID: "fnTHXhhCGZKB"
           COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
-          COMPONENT_VERSION: ${{ github.ref_name }}
           PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
           SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
