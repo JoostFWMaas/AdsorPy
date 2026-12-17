@@ -376,6 +376,16 @@ jobs:
           sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
           EOF
 
+      - name: Sanitise SBOM
+        uses: sbomify/sbomify-action@v26.11.0
+        env:
+          SBOM_FILE: sbom.cdx.json
+          OUTPUT_FILE: sbom.cdx.json
+          UPLOAD: false
+          COMPONENT_ID: "fnTHXhhCGZKB"
+          PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
+          NORMALIZE_VERSION: true
+
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.4
 
@@ -533,7 +543,7 @@ jobs:
           path: attestations/
 
   # =========================================================================
-  # 2B. SBOMIFY REPORTING: Isolated external API uploads (easy to retry)
+  # 2B. SBOMIFY REPORTING: Isolated external API uploads
   # =========================================================================
   upload-sbomify:
     name: Upload SBOM & provenance to sbomify
@@ -560,9 +570,7 @@ jobs:
           SBOM_FILE: attestations/sbom.cdx.json
           OUTPUT_FILE: attestations/sbom.cdx.json
           UPLOAD: true
-          NORMALIZE_VERSION: true
           COMPONENT_ID: "fnTHXhhCGZKB"
-          COMPONENT_NAME: ${{ env.PACKAGE_NAME }}
           PRODUCT_RELEASE: '["jmtLHQbIeZLD:${{ github.ref_name }}"]'
           SBOMIFY_TOKEN: ${{ secrets.SBOMIFY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
