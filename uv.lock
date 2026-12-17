@@ -63,7 +63,7 @@ wheels = [
 
 [[package]]
 name = "adsorpy"
-version = "1.4.1a5"
+version = "1.4.1a6"
 source = { editable = "." }
 dependencies = [
     { name = "defusedxml" },
