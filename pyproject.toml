@@ -216,6 +216,7 @@ include = [
     "/src/adsorpy",
     "/pyproject.toml",
     "README.md",
+    "sbom.cdx.json",
     "/LICENSE",
 ]
 
