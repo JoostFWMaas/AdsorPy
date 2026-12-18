@@ -534,9 +534,10 @@ def test_launch_first_time_loader_with_invalid_path(
 
     mock_picker.text.assert_called()
     mock_picker.browse_button.click.assert_called_once()
+    path_cls = Path().__class__.__name__
     mock_error.assert_called_with(
         "1 validation error for first_time_loader\n0\n"
-        "  Path does not point to a file [type=path_not_file, input_value=WindowsPath('.'), input_type=WindowsPath]",
+        f"  Path does not point to a file [type=path_not_file, input_value={path_cls}('.'), input_type={path_cls}]",
     )
 
     assert molecule_tab.show_molecule_flag is False, "Molecule flag should remain set to False."
