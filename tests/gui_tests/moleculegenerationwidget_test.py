@@ -493,7 +493,7 @@ def test_launch_first_time_loader_without_name(
     molecule_tab_factory: partial[MoleculeGeneration],
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """Test whether this function initialises correctly."""
+    """Test whether this function crashes correctly when name is not provided."""
     molecule_tab = molecule_tab_factory()
     mock_picker = MagicMock()
     mock_picker.text.return_value = ""
@@ -512,6 +512,32 @@ def test_launch_first_time_loader_without_name(
 
     mock_picker.text.assert_called()
     mock_picker.browse_button.click.assert_called_once()
+
+    assert molecule_tab.show_molecule_flag is False, "Molecule flag should remain set to False."
+
+
+def test_launch_first_time_loader_with_invalid_path(
+    molecule_tab_factory: partial[MoleculeGeneration],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Test whether this function errors correctly when path is invalid."""
+    molecule_tab = molecule_tab_factory()
+    mock_picker = MagicMock()
+    mock_picker.text.return_value = ""
+    molecule_tab.show_molecule_flag = False
+    mock_error = MagicMock()
+
+    monkeypatch.setitem(molecule_tab.param_widgets, "file_name", mock_picker)
+    monkeypatch.setattr(molecule_tab, "error", mock_error)
+
+    molecule_tab.launch_first_time_loader()
+
+    mock_picker.text.assert_called()
+    mock_picker.browse_button.click.assert_called_once()
+    mock_error.assert_called_with(
+        "1 validation error for first_time_loader\n0\n"
+        "  Path does not point to a file [type=path_not_file, input_value=WindowsPath('.'), input_type=WindowsPath]",
+    )
 
     assert molecule_tab.show_molecule_flag is False, "Molecule flag should remain set to False."
 
