@@ -30,15 +30,15 @@ skip_install = true
 no_default_groups = true
 dependency_groups = ["lint"]
 commands = [
-    ["ruff", "format", "."],
-    ["ruff", "check", "src", "tests",
-        "--fix"
+#    ["ruff", "format", "."],
+    ["ruff", "check", "src", "tests", ".github/scripts",
+#        "--fix"
     ],
 ]
 
 [env.mypy]
 dependency_groups = ["lint", "test", "dev-gui"]
-commands = [["mypy", "src", "tests"],
+commands = [["mypy", "src", "tests", ".github/scripts"],
 ]
 
 [env.basedpyright]
