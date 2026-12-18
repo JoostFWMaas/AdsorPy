@@ -7,17 +7,17 @@ on:
 
 concurrency:
   group: release-${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions: {}
-#  contents: read
-#  id-token: write
-#  security-events: write
 
 env:
   PACKAGE_NAME: adsorpy
 
 jobs:
+  # =========================================================================
+  # 0. TAG VALIDATION
+  # =========================================================================
   tag-check:
     runs-on: ubuntu-latest
     permissions:
@@ -25,190 +25,50 @@ jobs:
     outputs:
       match: ${{ steps.semver.outputs.match }}
     steps:
-     - name: Checkout repository
-       uses: actions/checkout@v7.0.1
-       with:
-         fetch-depth: 0
-
-     - name: regex semver tag check
-       id: semver
-       run: |
-        set -euo pipefail
-        REF="${GITHUB_REF_NAME}"
-        if [[ "$REF" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-.+)?(\+.+)?$ ]]; then
-          echo "match=true" >> $GITHUB_OUTPUT
-        else
-          echo "match=false" >> $GITHUB_OUTPUT
-        fi
-
-# =========================================================================
-  # 1A. MATRIX COMPILATION: Builds binary wheel variations
-  # =========================================================================
-  build_wheels:
-    needs: tag-check
-    if: needs.tag-check.outputs.match == 'true'
-    name: Build wheels for ${{ matrix.os }}
-    runs-on: ${{ matrix.runs-on }}
-    permissions:
-      contents: read
-    strategy:
-      matrix:
-        include:
-          - os: linux-intel
-            runs-on: ubuntu-latest
-          - os: linux-arm
-            runs-on: ubuntu-26.04-arm
-          - os: windows-intel
-            runs-on: windows-latest
-            msvc_arch: x64
-          - os: windows-arm
-            runs-on: windows-11-arm
-            msvc_arch: arm64
-          - os: macos-intel
-            runs-on: macos-15-intel
-          - os: macos-arm
-            runs-on: macos-latest
-
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@v2.24.1
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
         with:
-          egress-policy: audit
+          fetch-depth: 0
 
-      - uses: actions/checkout@v7.0.1
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version-file: "uv.lock"
-
-      - name: Cache cibuildwheel assets
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/cibw-cache
-          key: cibw-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
-
-      - name: Set up MSVC Developer Command Prompt
-        if: runner.os == 'Windows'
-        uses: TheMrMilchmann/setup-msvc-dev@v4.1.1
-        with:
-          arch: ${{ matrix.msvc_arch }}
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v4.4.0
+      - name: Regex semver tag check
+        id: semver
         env:
-          CIBW_PLATFORM: ${{ matrix.platform || 'auto' }}
-          CIBW_ARCHS: ${{ matrix.os == 'windows-intel' && 'AMD64' || 'auto' }}
-          CIBW_CACHE_PATH: ${{ runner.temp }}/cibw-cache
-
-      - name: Upload OS-specific wheels
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: cython-wheels-${{ matrix.os }}-${{ strategy.job-index }}
-          path: ./wheelhouse/*.whl
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-.+)?(\+.+)?$ ]]; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # =========================================================================
-  # 1B. SOURCE DISTRIBUTION: Builds, verifies reproducibility & smoke tests sdist
+  # 1. BUILD & SLSA-ATTEST SDIST (Reusable Workflow)
   # =========================================================================
   build-sdist:
     needs: tag-check
     if: needs.tag-check.outputs.match == 'true'
-    name: Build & test reproducible sdist
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      SOURCE_DATE_EPOCH: "315532800"
-      PYTHONHASHSEED: "0"
-      UV_FROZEN: "1"
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/build.yml
+    with:
+      build-sdist: true
+      build-wheels: false
+      attest: true
 
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@v2.24.1
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@v7.0.1
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version-file: "uv.lock"
-          python-version: "3.14"
-
-      - name: Cache uv
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cache/uv
-          key: uv-${{ hashFiles('uv.lock') }}
-
-      - name: Build sdist #1
-        run: |
-          set -euo pipefail
-          mkdir sdist1 sdist2 dist
-          uv build --sdist --out-dir sdist1
-
-      - name: Build sdist #2 (candidate reproducible)
-        run: |
-          set -euo pipefail
-          uv build --sdist --out-dir sdist2
-
-      - name: Compare builds
-        run: |
-          set -euo pipefail
-          mkdir -p reproducibility
-          (cd sdist1 && sha256sum *.tar.gz) > reproducibility/hashes1.txt
-          (cd sdist2 && sha256sum *.tar.gz) > reproducibility/hashes2.txt
-          diff reproducibility/hashes1.txt reproducibility/hashes2.txt
-          echo "✨ Reproducible sdist build OK!"
-
-      - name: Promote sdist to main dist archive
-        run: |
-          set -euo pipefail
-          mv sdist2/*.tar.gz dist/
-
-      - name: Smoke test (sdist across all target Python versions)
-        run: |
-          set -euo pipefail
-          TARGET_VERSIONS=("3.11" "3.12" "3.13" "3.14")
-          SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
-          if [ -z "$SDIST_FILE" ]; then
-            echo "❌ Error: Source distribution (.tar.gz) not found in dist/"
-            exit 1
-          fi
-          for py_ver in "${TARGET_VERSIONS[@]}"; do
-            echo "=========================================================="
-            echo " Testing Source Distribution (sdist) for Python $py_ver"
-            echo "=========================================================="
-
-            sdist_env_dir="venv_sdist_${py_ver//./_}"
-            uv venv "$sdist_env_dir" --python "$py_ver"
-            uv pip install --python "$sdist_env_dir" --force-reinstall "$SDIST_FILE"
-
-            uv run --no-project --python "$sdist_env_dir" python -c "import adsorpy; print('Successfully verified sdist version:', adsorpy.__version__)"
-          done
-
-      - name: Upload verified sdist
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: python-sdist
-          path: dist/*.tar.gz
-
-
- # =========================================================================
-  # 2A. ASSEMBLY, SBOM & ATTESTATION: Merges artifacts, injects SBOMs, signs
   # =========================================================================
-  assemble-and-sbom:
-    needs: [build_wheels, build-sdist]
-    name: Assemble, inject SBOM & attest
+  # 2. GENERATE, ENRICH & SIGN SBOM (Before Wheel Compilation)
+  # =========================================================================
+  generate-sbom:
+    name: Generate, enrich & sign SBOM
+    needs: build-sdist
     runs-on: ubuntu-latest
-    outputs:
-      hashes: ${{ steps.hash.outputs.hashes }}
-      dist-files: ${{ steps.list-files.outputs.files }}
     permissions:
       contents: read
-      id-token: write      # Required for native OIDC token generation
-      attestations: write  # Required for generating native GitHub Attestations
+      id-token: write      # Required for Cosign keyless signing & GitHub Attestations
+      attestations: write  # Required for attesting sbom.cdx.json
     env:
       UV_FROZEN: "1"
 
@@ -232,10 +92,10 @@ jobs:
           path: ~/.cache/uv
           key: uv-${{ hashFiles('uv.lock') }}
 
-      - name: Install build and validation tools
+      - name: Install SBOM & signing dependencies
         run: |
           set -euo pipefail
-          uv sync --frozen --group dev-misc --no-default-groups
+          uv sync --frozen --only-group dev-misc --no-default-groups
 
       - name: Download verified sdist
         uses: actions/download-artifact@v8.0.2
@@ -243,14 +103,17 @@ jobs:
           name: python-sdist
           path: dist
 
-      - name: Download all compiled matrix wheels
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: cython-wheels-*
-          path: dist
-          merge-multiple: true
+      - name: Verify sdist SLSA provenance before hashing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
+          gh attestation verify "$SDIST_FILE" --repo "$REPO"
 
-      - uses: actions/cache@v6.1.0
+      - name: Cache sbomify assets
+        uses: actions/cache@v6.1.0
         with:
           path: .sbomify-cache
           key: sbomify-${{ runner.os }}
@@ -272,109 +135,16 @@ jobs:
           NORMALIZE_VERSION: true
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Patch sdist hash, missing manufacturer URLs & BSI source URIs
+      - name: Enrich SBOM with sdist hash & PyPI source URIs
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          .venv/bin/python - <<'EOF'
-          import hashlib, json, re, urllib.request
-          from pathlib import Path
-          from urllib.parse import urlparse
-
-          REPO_URL = "/".join(["https:/", "github.com", "JoostFWMaas", "AdsorPy"])
-          PYPI_BASE = "/".join(["https:/", "pypi.org"])
-
-          VCS_HOSTS = (
-              "github.com",
-              "gitlab.com",
-              "bitbucket.org",
-              "codeberg.org",
-              "launchpad.net",
-              "git.sr.ht",
-              "hg.sr.ht",
-              "sourceforge.net",
-              "dev.azure.com",
-              "visualstudio.com",
-          )
-
-          def is_vcs_url(url: str) -> bool:
-              if not url.startswith("https://"):
-                  return False
-              host = (urlparse(url).hostname or "").lower()
-              return any(host == vcs or host.endswith(f".{vcs}") for vcs in VCS_HOSTS)
-
-          sdist_hash = hashlib.sha256(next(Path("dist").glob("*.tar.gz")).read_bytes()).hexdigest()
-          hash_entry = [{"alg": "SHA-256", "content": sdist_hash}]
-
-          sbom_path = Path("sbom.cdx.json")
-          sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
-
-          root_comp = sbom.setdefault("metadata", {}).setdefault("component", {})
-          root_comp["hashes"] = hash_entry
-          root_refs = root_comp.setdefault("externalReferences", [])
-          if not any(r.get("type") in ("vcs", "source-distribution") for r in root_refs):
-              root_refs.append({"type": "vcs", "url": REPO_URL})
-
-          def resolve_source_ref(name: str, version: str | None) -> dict | None:
-              if name.lower() == "adsorpy":
-                  return {"type": "vcs", "url": REPO_URL}
-
-              try:
-                  url = (
-                      f"{PYPI_BASE}/pypi/{name}/{version}/json"
-                      if version
-                      else f"{PYPI_BASE}/pypi/{name}/json"
-                  )
-                  req = urllib.request.Request(url, headers={"User-Agent": "adsorpy-sbom-enricher"})
-                  with urllib.request.urlopen(req, timeout=10) as resp:
-                      data = json.loads(resp.read().decode("utf-8"))
-
-                  info = data.get("info", {})
-                  proj_urls = {k.lower(): v.strip() for k, v in (info.get("project_urls") or {}).items() if v}
-
-                  for key in ("source", "source code", "repository", "code", "github", "gitlab", "homepage"):
-                      candidate = proj_urls.get(key, "")
-                      if candidate.startswith(("https://", "git+")):
-                          return {"type": "vcs", "url": candidate}
-
-                  home = (info.get("home_page") or "").strip()
-                  if is_vcs_url(home):
-                      return {"type": "vcs", "url": home}
-
-                  for file_info in data.get("urls", []):
-                      sdist_url = (file_info.get("url") or "").strip()
-                      if file_info.get("packagetype") == "sdist" and sdist_url.startswith("https://"):
-                          return {"type": "source-distribution", "url": sdist_url}
-              except Exception as exc:
-                  print(f"⚠️ Could not resolve source URI for {name}=={version}: {exc}")
-              return None
-
-          for comp in sbom.get("components", []):
-              name = comp.get("name", "")
-              version = comp.get("version")
-
-              if name.lower() == "adsorpy":
-                  comp["hashes"] = hash_entry
-
-              mfg = comp.setdefault("manufacturer", {})
-              if not any(c.get("email") for c in mfg.get("contact", [])) and not mfg.get("url"):
-                  mfg.setdefault("name", f"{name} Maintainers")
-                  mfg["url"] = [f"{PYPI_BASE}/project/{name}/"]
-
-              ext_refs = comp.setdefault("externalReferences", [])
-              has_source = any(r.get("type") in ("vcs", "source-distribution") for r in ext_refs)
-              if not has_source and name:
-                  ref = resolve_source_ref(name, version)
-                  if ref:
-                      ext_refs.append(ref)
-
-              for lic in comp.get("licenses", []):
-                  l_obj = lic.get("license", {})
-                  if "id" in l_obj and l_obj["id"] in ("non-standard", "PSFL", "BSD License"):
-                      sanitized = re.sub(r"[^A-Za-z0-9.-]", "-", l_obj.pop("id"))
-                      l_obj["name"] = f"LicenseRef-{sanitized}"
-
-          sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
-          EOF
+          SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
+          uv run --no-sync python .github/scripts/enrich_sbom.py \
+            --sbom sbom.cdx.json \
+            --sdist "$SDIST_FILE" \
+            --repo-url "$REPO_URL"
 
       - name: Sanitise SBOM
         uses: sbomify/sbomify-action@v26.11.0
@@ -391,47 +161,7 @@ jobs:
           SBOM_SIGNING_PRIVATE_KEY: ${{ secrets.SBOM_SIGNING_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          .venv/bin/python - <<'EOF'
-          import base64
-          import json
-          import os
-          from pathlib import Path
-          import rfc8785
-          from cryptography.hazmat.primitives import hashes, serialization
-          from cryptography.hazmat.primitives.asymmetric import ec
-          from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-
-          pem_key = os.environ["SBOM_SIGNING_PRIVATE_KEY"].strip()
-          private_key = serialization.load_pem_private_key(pem_key.encode("utf-8"), password=None)
-          pub_nums = private_key.public_key().public_numbers()
-
-          def b64url(data: bytes) -> str:
-              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-          sbom_path = Path("sbom.cdx.json")
-          sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
-          sbom.pop("signature", None)
-
-          canonical_bytes = rfc8785.dumps(sbom)
-          der_sig = private_key.sign(canonical_bytes, ec.ECDSA(hashes.SHA256()))
-          r, s = decode_dss_signature(der_sig)
-          raw_sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")
-
-          sbom["signature"] = {
-              "algorithm": "ES256",
-              "publicKey": {
-                  "kty": "EC",
-                  "crv": "P-256",
-                  "x": b64url(pub_nums.x.to_bytes(32, "big")),
-                  "y": b64url(pub_nums.y.to_bytes(32, "big")),
-              },
-              "value": b64url(raw_sig),
-          }
-
-          sbom_path.write_text(json.dumps(sbom, indent=2), encoding="utf-8")
-          print("✅ Embedded CycloneDX JSF ES256 signature block into sbom.cdx.json")
-          EOF
-
+          uv run --no-sync python .github/scripts/sign_sbom_jsf.py --sbom sbom.cdx.json
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.4
@@ -449,121 +179,172 @@ jobs:
         with:
           subject-path: 'sbom.cdx.json'
 
-      - name: Inject populated SBOM into wheels
+      - name: Stage SBOM security metadata
+        env:
+          SBOM_BUNDLE: ${{ steps.sign_sbom.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          for whl in dist/*.whl; do
-            echo "Injecting PEP 770 SBOM into $whl..."
-            rm -rf tmp_unpack
-            .venv/bin/wheel unpack "$whl" -d tmp_unpack
+          if [ -z "$SBOM_BUNDLE" ]; then
+            echo "❌ Error: SBOM attestation bundle path is blank."
+            exit 1
+          fi
+          mkdir -p sbom-metadata
+          cp sbom.cdx.json sbom-metadata/
+          cp sbom.cdx.json.sigstore.json sbom-metadata/
+          cp "$SBOM_BUNDLE" sbom-metadata/sbom.cdx.json.intoto.jsonl
 
-            unpacked_dir=$(find tmp_unpack -mindepth 1 -maxdepth 1 -type d | head -n 1)
-            dist_info_dir=$(find "$unpacked_dir" -maxdepth 1 -name "*.dist-info" | head -n 1)
+      - name: Upload SBOM for wheel bundling (PEP 770)
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sbom-for-wheels
+          path: sbom.cdx.json
 
-            mkdir -p "$dist_info_dir/sboms"
-            cp sbom.cdx.json "$dist_info_dir/sboms/sbom.cdx.json"
+      - name: Upload SBOM signature & provenance metadata
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sbom-security-metadata
+          path: sbom-metadata/
 
-            rm "$whl"
-            .venv/bin/wheel pack "$unpacked_dir" -d dist
-            rm -rf tmp_unpack
+  # =========================================================================
+  # 3A. BUILD & SLSA-ATTEST WHEELS WITH EMBEDDED SBOM (Reusable Workflow)
+  # =========================================================================
+  build-wheels:
+    needs: generate-sbom
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/build.yml
+    with:
+      build-sdist: false
+      build-wheels: true
+      attest: true
+      sbom-artifact-name: sbom-for-wheels
+
+  # =========================================================================
+  # 3B. VERIFY SLSA PROVENANCE, VALIDATE PACKAGES & GENERATE SBOM ATTESTATION
+  # =========================================================================
+  assemble-and-verify:
+    name: Verify SLSA, validate packages & attest SBOM binding
+    needs: [build-sdist, generate-sbom, build-wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write      # Required for generating artifact-to-SBOM attestation
+      attestations: write  # Required for actions/attest@v4.2.2
+    env:
+      UV_FROZEN: "1"
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: "uv.lock"
+          python-version: "3.14"
+
+      - name: Cache uv
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ hashFiles('uv.lock') }}
+
+      - name: Install validation tools
+        run: |
+          set -euo pipefail
+          uv sync --frozen --only-group dev-misc --no-default-groups
+
+      - name: Download verified sdist
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: python-sdist
+          path: dist
+
+      - name: Download all compiled matrix wheels
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: cython-wheels-*
+          path: dist
+          merge-multiple: true
+
+      - name: Download all per-file PEP 740 SLSA attestations
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: slsa-attestations-*
+          path: slsa-attestations
+          merge-multiple: true
+
+      - name: Download SBOM security metadata
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: sbom-security-metadata
+          path: attestations
+
+      - name: Verify GitHub SLSA provenance on every distribution artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for artifact in dist/*.whl dist/*.tar.gz; do
+            echo "Verifying SLSA provenance for $(basename "$artifact")..."
+            gh attestation verify "$artifact" --repo "$REPO"
+            if [ ! -f "slsa-attestations/$(basename "$artifact").slsa.attestation" ]; then
+              echo "❌ Error: Missing PEP 740 .slsa.attestation file for $(basename "$artifact")"
+              exit 1
+            fi
           done
 
-      # ---------------------------------------------------------------------
-      # VALIDATION ON PURE ARTIFACTS
-      # ---------------------------------------------------------------------
       - name: Twine check
         run: |
           set -euo pipefail
-          .venv/bin/twine check dist/*
+          uv run --no-sync twine check dist/*
 
       - name: Check wheel contents
         run: |
           set -euo pipefail
-          .venv/bin/check-wheel-contents dist/*.whl
+          uv run --no-sync check-wheel-contents dist/*.whl
 
-      - name: Validate wheel RECORD hashes
+      - name: Install Linux x86_64 wheel & verify RECORD hashes, PEP 770 SBOM & version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          .venv/bin/python - <<'EOF'
-          from pathlib import Path
-          from installer.sources import WheelFile
+          LINUX_WHEEL=$(find dist -maxdepth 1 -name "*-cp314-*manylinux*x86_64.whl" | head -n 1)
+          if [ -z "$LINUX_WHEEL" ]; then
+            echo "❌ Error: Could not find cp314 manylinux x86_64 wheel in dist/"
+            exit 1
+          fi
+          uv pip install --no-deps "$LINUX_WHEEL"
+          uv run --no-sync python .github/scripts/verify_release.py \
+            --dist-dir dist \
+            --tag "$RELEASE_TAG" \
+            --require-sbom
 
-          for whl in sorted(Path("dist").glob("*.whl")):
-              with WheelFile.open(whl) as source:
-                  source.validate_record()
-              print(f"✅ Strict RECORD check passed: {whl.name}")
-          EOF
-
-      - name: Verify version matches tag
-        run: |
-          set -euo pipefail
-          .venv/bin/python - <<EOF
-          import re
-          import sys
-          from packaging.version import Version
-          import adsorpy
-
-          expected_raw = "${GITHUB_REF_NAME}"
-
-          expected_clean = re.sub(r"^v", "", expected_raw)
-          expected_clean = expected_clean.replace("-alpha.", "a").replace("-beta.", "b").replace("-rc.", "rc")
-          expected_clean = re.sub(r"\+.*$", "", expected_clean)
-          expected = Version(expected_clean)
-
-          actual_raw = adsorpy.__version__
-          actual_clean = re.sub(r"\+.*$", "", actual_raw)
-          actual = Version(actual_clean)
-
-          if actual != expected:
-              print(f"❌ Version mismatch! Environment code: {actual} (raw: {actual_raw}) | Target Tag: {expected} (parsed from {expected_raw})")
-              sys.exit(1)
-
-          print(f"✅ Version Match Success: {actual_raw} matches release tracking boundaries!")
-          EOF
-
-      # ---------------------------------------------------------------------
-      # CRYPTOGRAPHIC TRANSCRIPT HASHES & ATTESTATION BUNDLE GENERATION
-      # ---------------------------------------------------------------------
-      - name: Generate base64 subject hashes
-        id: hash
-        run: |
-          set -euo pipefail
-          cd dist
-          HASHES=$(sha256sum *.whl *.tar.gz | base64 -w0)
-          echo "hashes=$HASHES" >> "$GITHUB_OUTPUT"
-          cd ..
-
-      - name: Generate native GitHub Attestation
+      - name: Generate artifact-to-SBOM GitHub Attestation
         id: sign_artifacts
         uses: actions/attest@v4.2.2
         with:
           subject-path: 'dist/*'
-          sbom-path: 'sbom.cdx.json'
-
-      - name: List distribution files for per-file attestation
-        id: list-files
-        run: |
-          FILES_JSON=$(find dist -maxdepth 1 -type f -regextype posix-extended -regex '.*\.(whl|tar\.gz)$' -printf '%f\n' | jq -R -s -c 'split("\n")[:-1]')
-          echo "files=$FILES_JSON" >> "$GITHUB_OUTPUT"
+          sbom-path: 'attestations/sbom.cdx.json'
 
       - name: Generate final SHA256SUMS
+        env:
+          ARTIFACT_BUNDLE: ${{ steps.sign_artifacts.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          ARTIFACT_BUNDLE="${{ steps.sign_artifacts.outputs.bundle-path }}"
-          SBOM_BUNDLE="${{ steps.sign_sbom.outputs.bundle-path }}"
-
-          if [ -z "$ARTIFACT_BUNDLE" ] || [ -z "$SBOM_BUNDLE" ]; then
-            echo "❌ Error: One of the attestation bundle paths is blank."
+          if [ -z "$ARTIFACT_BUNDLE" ]; then
+            echo "❌ Error: Artifact SBOM attestation bundle path is blank."
             exit 1
           fi
 
-          echo "Successfully identified Sigstore signature package at: $ARTIFACT_BUNDLE"
-
-          mkdir -p attestations
           cp "$ARTIFACT_BUNDLE" attestations/adsorpy-artifacts.intoto.jsonl
-          cp "$SBOM_BUNDLE" attestations/sbom.cdx.json.intoto.jsonl
-          cp sbom.cdx.json.sigstore.json attestations/
-          cp sbom.cdx.json attestations/
 
           cd dist
           sha256sum *.whl *.tar.gz > ../SHA256SUMS
@@ -577,24 +358,30 @@ jobs:
           name: python-dist-packages
           path: dist/
 
+      - name: Upload per-file PEP 740 SLSA attestations
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-slsa-attestations
+          path: slsa-attestations/
+
       - name: Upload checksum manifest file
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-checksums
           path: SHA256SUMS
 
-      - name: Upload SBOM and attestations to github
+      - name: Upload SBOM and attestations to GitHub
         uses: actions/upload-artifact@v7.0.2
         with:
           name: security-metadata
           path: attestations/
 
   # =========================================================================
-  # 2B. SBOMIFY REPORTING: Isolated external API uploads
+  # 3C. SBOMIFY REPORTING: Isolated external API uploads
   # =========================================================================
   upload-sbomify:
     name: Upload SBOM & provenance to sbomify
-    needs: assemble-and-sbom
+    needs: generate-sbom
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -605,10 +392,10 @@ jobs:
         with:
           egress-policy: audit
 
-      - name: Download security metadata
+      - name: Download SBOM security metadata
         uses: actions/download-artifact@v8.0.2
         with:
-          name: security-metadata
+          name: sbom-security-metadata
           path: attestations
 
       - name: Upload compliant SBOM to sbomify
@@ -660,90 +447,12 @@ jobs:
             -H "Content-Type: application/json" \
             --data-binary @attestations/sbom.cdx.json.intoto.jsonl
 
-
-#      - name: Instant exit to check results
-#        run: |
-#          set -euo pipefail
-#          exit 1
-
   # =========================================================================
-  # 3. ATTEST SLSA: add SLSA attestation on a per-wheel basis
+  # 4A. STAGING DEPLOYMENT: Submits targets & SLSA attestations to TestPyPI
   # =========================================================================
-
-  attest-slsa:
-    name: SLSA Attest (${{ matrix.filename }})
-    needs: assemble-and-sbom
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      attestations: write
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        filename: ${{ fromJSON(needs.assemble-and-sbom.outputs.dist-files) }}
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@v2.24.1
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@v7.0.1
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version-file: "uv.lock"
-
-      - name: Download single distribution file
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: python-dist-packages
-          pattern: ${{ matrix.filename }}
-          path: dist
-
-      - name: Generate single-subject SLSA provenance
-        id: attest
-        uses: actions/attest@v4.2.2
-        with:
-          subject-path: dist/${{ matrix.filename }}
-
-      - name: Convert Sigstore bundle to PEP 740 format
-        env:
-          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
-          TARGET_FILE: dist/${{ matrix.filename }}
-        run: |
-          uv run --frozen --only-group dev-misc python - <<'EOF'
-          import os
-          from pathlib import Path
-          from pypi_attestations import Attestation
-          from sigstore.models import Bundle
-
-          bundle_path = Path(os.environ["BUNDLE_PATH"])
-          target_file = Path(os.environ["TARGET_FILE"])
-
-          bundle = Bundle.from_json(bundle_path.read_text(encoding="utf-8"))
-          attestation = Attestation.from_bundle(bundle)
-
-          out_file = target_file.with_name(f"{target_file.name}.slsa.attestation")
-          out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
-          print(f"✅ Converted PEP 740 SLSA attestation: {out_file}")
-          EOF
-
-      - name: Upload PEP 740 SLSA attestation
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: slsa-attestation-${{ matrix.filename }}
-          path: dist/${{ matrix.filename }}.slsa.attestation
-
-
-  # =========================================================================
-  # 4. STAGING DEPLOYMENT: Submits targets to TestPyPI
-  # =========================================================================
-
   publish-testpypi:
-    name: publish to TestPyPI
-    needs: [assemble-and-sbom, attest-slsa]
+    name: Publish to TestPyPI
+    needs: assemble-and-verify
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -763,12 +472,11 @@ jobs:
           name: python-dist-packages
           path: dist
 
-      - name: Download all per-file SLSA attestations
+      - name: Download all per-file PEP 740 SLSA attestations
         uses: actions/download-artifact@v8.0.2
         with:
-          pattern: slsa-attestation-*
+          name: python-slsa-attestations
           path: dist
-          merge-multiple: true
 
       - uses: actions/download-artifact@v8.0.2
         with:
@@ -786,11 +494,10 @@ jobs:
           attestations: true
 
   # =========================================================================
-  # 5. INTEGRATION LIVE TEST: Installs and verifies straight from TestPyPI simple indices
+  # 4B. INTEGRATION LIVE TEST: Installs & verifies from TestPyPI simple index
   # =========================================================================
-
   verify-install:
-    name: verify install from TestPyPI
+    name: Verify install from TestPyPI
     needs: publish-testpypi
     runs-on: ubuntu-latest
     permissions:
@@ -802,23 +509,23 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@v7.0.1
-
       - name: Setup uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
-          version-file: "uv.lock"
+          python-version: "3.14"
 
       - name: Normalize version
         id: normalize_version
+        env:
+          RAW_TAG: ${{ github.ref_name }}
         run: |
-          VERSION="${GITHUB_REF_NAME}"
-          VERSION="${VERSION#v}"
+          set -euo pipefail
+          VERSION="${RAW_TAG#v}"
           VERSION="${VERSION/-alpha./a}"
           VERSION="${VERSION/-beta./b}"
           VERSION="${VERSION/-rc./rc}"
-          VERSION=$(echo "$VERSION" | sed 's/+.*//')
+          VERSION="${VERSION%%+*}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install from TestPyPI
@@ -829,19 +536,18 @@ jobs:
           retry_wait_seconds: 60
           command: |
             set -euo pipefail
-            uv run \
+            uv run --no-project \
               --index-strategy unsafe-best-match \
               --index-url https://test.pypi.org/simple/ \
               --extra-index-url https://pypi.org/simple/ \
               --with "${{ env.PACKAGE_NAME }}==${{ steps.normalize_version.outputs.version }}" \
-            python -c "import ${{ env.PACKAGE_NAME }}; print(${{ env.PACKAGE_NAME }}.__version__)"
+              python -c "import ${{ env.PACKAGE_NAME }}; print(${{ env.PACKAGE_NAME }}.__version__)"
 
   # =========================================================================
-  # 6. PRODUCTION DEPLOYMENT: Pushes definitive distributions to live PyPI registry
+  # 4C. PRODUCTION DEPLOYMENT: Pushes distributions & attestations to PyPI
   # =========================================================================
-
   publish:
-    name: publish to PyPI
+    name: Publish to PyPI
     needs: verify-install
     runs-on: ubuntu-latest
     environment:
@@ -862,12 +568,11 @@ jobs:
           name: python-dist-packages
           path: dist
 
-      - name: Download all per-file SLSA attestations
+      - name: Download all per-file PEP 740 SLSA attestations
         uses: actions/download-artifact@v8.0.2
         with:
-          pattern: slsa-attestation-*
+          name: python-slsa-attestations
           path: dist
-          merge-multiple: true
 
       - uses: actions/download-artifact@v8.0.2
         with:
@@ -888,18 +593,17 @@ jobs:
           print-hash: true
 
   # =========================================================================
-  # 7. POST-RELEASE IMMUTABILITY: Generates final release notes & bundles tags on GitHub
+  # 4D. POST-RELEASE IMMUTABILITY: Generates final release notes & assets
   # =========================================================================
-
   create-release:
-    name: create immutable GitHub release
+    name: Create immutable GitHub release
     needs: [publish, upload-sbomify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Harden the runner (Audit all outbound calls)
+      - name: Harden runner
         uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit

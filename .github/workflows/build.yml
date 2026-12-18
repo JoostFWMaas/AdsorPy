@@ -1,0 +1,277 @@
+name: Build Distributions (SLSA)
+
+on:
+  workflow_call:
+    inputs:
+      build-sdist:
+        description: "Build and smoke-test the source distribution"
+        type: boolean
+        required: false
+        default: true
+      build-wheels:
+        description: "Build binary wheels across the OS/architecture matrix"
+        type: boolean
+        required: false
+        default: true
+      attest:
+        description: "Generate SLSA provenance & PEP 740 attestations on build runners"
+        type: boolean
+        required: false
+        default: false
+      sbom-artifact-name:
+        description: "Artifact name containing sbom.cdx.json to bundle into wheels (PEP 770)"
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+env:
+  SOURCE_DATE_EPOCH: "315532800"
+  PYTHONHASHSEED: "0"
+  UV_FROZEN: "1"
+
+jobs:
+  # =========================================================================
+  # 1. SOURCE DISTRIBUTION: Builds, verifies reproducibility, tests & attests
+  # =========================================================================
+  build-sdist:
+    if: inputs.build-sdist
+    name: Build & test reproducible sdist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write      # Required for Sigstore OIDC signing
+      attestations: write  # Required for native GitHub SLSA attestations
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: "uv.lock"
+          python-version: "3.14"
+
+      - name: Cache uv
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ hashFiles('uv.lock') }}
+
+      - name: Build sdist #1
+        run: |
+          set -euo pipefail
+          mkdir -p sdist1 sdist2 dist
+          uv build --sdist --out-dir sdist1
+
+      - name: Build sdist #2 (candidate reproducible)
+        run: |
+          set -euo pipefail
+          uv build --sdist --out-dir sdist2
+
+      - name: Compare builds
+        run: |
+          set -euo pipefail
+          mkdir -p reproducibility
+          (cd sdist1 && sha256sum *.tar.gz) > reproducibility/hashes1.txt
+          (cd sdist2 && sha256sum *.tar.gz) > reproducibility/hashes2.txt
+          diff reproducibility/hashes1.txt reproducibility/hashes2.txt
+          echo "✨ Reproducible sdist build OK!"
+
+      - name: Promote sdist to main dist archive
+        run: |
+          set -euo pipefail
+          mv sdist2/*.tar.gz dist/
+
+      - name: Smoke test sdist across target Python versions
+        run: |
+          set -euo pipefail
+          TARGET_VERSIONS=("3.11" "3.12" "3.13" "3.14")
+          SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
+          if [ -z "$SDIST_FILE" ]; then
+            echo "❌ Error: Source distribution (.tar.gz) not found in dist/"
+            exit 1
+          fi
+          for py_ver in "${TARGET_VERSIONS[@]}"; do
+            echo "Testing sdist on Python $py_ver..."
+            sdist_env_dir="venv_sdist_${py_ver//./_}"
+            uv venv "$sdist_env_dir" --python "$py_ver"
+            uv pip install --python "$sdist_env_dir" --force-reinstall "$SDIST_FILE"
+            uv run --no-project --python "$sdist_env_dir" python -c "import adsorpy; print('Verified sdist version:', adsorpy.__version__)"
+          done
+
+      - name: Attest sdist with SLSA provenance
+        id: attest_sdist
+        if: inputs.attest
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: 'dist/*.tar.gz'
+
+      - name: Convert sdist Sigstore bundle to PEP 740 format
+        if: inputs.attest
+        env:
+          BUNDLE_PATH: ${{ steps.attest_sdist.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --only-group dev-misc --no-default-groups
+          SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
+          uv run --no-sync python .github/scripts/convert_pep740.py \
+            --output-dir attestations \
+            --pair "$SDIST_FILE" "$BUNDLE_PATH"
+
+      - name: Upload verified sdist
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-sdist
+          path: dist/*.tar.gz
+
+      - name: Upload PEP 740 sdist attestation
+        if: inputs.attest
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: slsa-attestations-sdist
+          path: ./attestations/*.slsa.attestation
+
+  # =========================================================================
+  # 2. MATRIX COMPILATION: Compiles wheels with embedded PEP 770 SBOM & attests
+  # =========================================================================
+  build-wheels:
+    if: inputs.build-wheels
+    name: Build wheels (${{ matrix.os }})
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+      id-token: write      # Required for Sigstore OIDC signing
+      attestations: write  # Required for native GitHub SLSA attestations
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux-intel
+            runs-on: ubuntu-latest
+          - os: linux-arm
+            runs-on: ubuntu-26.04-arm
+          - os: windows-intel
+            runs-on: windows-latest
+            msvc_arch: x64
+          - os: windows-arm
+            runs-on: windows-11-arm
+            msvc_arch: arm64
+          - os: macos-intel
+            runs-on: macos-15-intel
+          - os: macos-arm
+            runs-on: macos-latest
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@v7.0.1
+
+      - name: Download pre-generated SBOM for PEP 770 bundling
+        if: inputs.sbom-artifact-name != ''
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ inputs.sbom-artifact-name }}
+          path: .
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: "uv.lock"
+          python-version: "3.14"
+
+      - name: Cache cibuildwheel assets
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/cibw-cache
+          key: cibw-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
+
+      - name: Set up MSVC Developer Command Prompt
+        if: runner.os == 'Windows'
+        uses: TheMrMilchmann/setup-msvc-dev@v4.1.1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_PLATFORM: ${{ matrix.platform || 'auto' }}
+          CIBW_ARCHS: ${{ matrix.os == 'windows-intel' && 'AMD64' || 'auto' }}
+          CIBW_CACHE_PATH: ${{ runner.temp }}/cibw-cache
+
+      - name: Attest cp311 wheel
+        id: attest_311
+        if: inputs.attest && hashFiles('wheelhouse/*-cp311-*.whl') != ''
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: './wheelhouse/*-cp311-*.whl'
+
+      - name: Attest cp312 wheel
+        id: attest_312
+        if: inputs.attest && hashFiles('wheelhouse/*-cp312-*.whl') != ''
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: './wheelhouse/*-cp312-*.whl'
+
+      - name: Attest cp313 wheel
+        id: attest_313
+        if: inputs.attest && hashFiles('wheelhouse/*-cp313-*.whl') != ''
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: './wheelhouse/*-cp313-*.whl'
+
+      - name: Attest cp314 wheel
+        id: attest_314
+        if: inputs.attest && hashFiles('wheelhouse/*-cp314-*.whl') != ''
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: './wheelhouse/*-cp314-*.whl'
+
+      - name: Convert wheel Sigstore bundles to PEP 740 format
+        if: inputs.attest
+        shell: bash
+        env:
+          BUNDLE_311: ${{ steps.attest_311.outputs.bundle-path }}
+          BUNDLE_312: ${{ steps.attest_312.outputs.bundle-path }}
+          BUNDLE_313: ${{ steps.attest_313.outputs.bundle-path }}
+          BUNDLE_314: ${{ steps.attest_314.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --only-group dev-misc --no-default-groups
+
+          PAIR_ARGS=()
+          for py in 311 312 313 314; do
+            var_name="BUNDLE_${py}"
+            bundle_path="${!var_name:-}"
+            if [ -n "$bundle_path" ]; then
+              whl_path=$(find wheelhouse -maxdepth 1 -name "*-cp${py}-*.whl" | head -n 1)
+              PAIR_ARGS+=(--pair "$whl_path" "$bundle_path")
+            fi
+          done
+
+          uv run --no-sync python .github/scripts/convert_pep740.py \
+            --output-dir attestations \
+            "${PAIR_ARGS[@]}"
+
+      - name: Upload OS-specific wheels
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cython-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ./wheelhouse/*.whl
+
+      - name: Upload PEP 740 wheel attestations
+        if: inputs.attest
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: slsa-attestations-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ./attestations/*.slsa.attestation
