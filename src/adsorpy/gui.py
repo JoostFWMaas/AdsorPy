@@ -2397,7 +2397,8 @@ class MoleculeGeneration(QWidget):
             self.param_widgets["file_name"].browse_button.click()
         try:
             output = molecule_lib.first_time_loader(Path(self.param_widgets["file_name"].text()))
-        except ValidationError:
+        except ValidationError as e:
+            self.error(str(e))
             return
         first_time_key: ParamName
         first_time_value: str | float | list[str] | None
