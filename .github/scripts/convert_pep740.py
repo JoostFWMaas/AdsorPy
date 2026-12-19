@@ -1,15 +1,12 @@
 # Copyright (c) 2025-2026 Contributors to the AdsorPy project.
 # SPDX-License-Identifier: MIT
 """Convert Sigstore JSON bundles into PEP 740 PyPI attestation files."""
-
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
-
-from pypi_attestations import Attestation
-from sigstore.models import Bundle
 
 
 def convert_bundle(artifact_path: Path, bundle_path: Path, output_dir: Path) -> Path:
@@ -21,12 +18,30 @@ def convert_bundle(artifact_path: Path, bundle_path: Path, output_dir: Path) -> 
         msg = f"Sigstore bundle not found: {bundle_path}"
         raise FileNotFoundError(msg)
 
-    bundle = Bundle.from_json(bundle_path.read_text(encoding="utf-8"))
-    attestation = Attestation.from_bundle(bundle)
+    bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    verification_material = bundle.get("verificationMaterial", {})
+    certificate = verification_material.get("certificate", {}).get("rawBytes")
+    envelope = bundle.get("dsseEnvelope")
+
+    if not certificate:
+        msg = f"Bundle missing signing certificate: {bundle_path}"
+        raise ValueError(msg)
+    if not envelope:
+        msg = f"Bundle missing DSSE envelope: {bundle_path}"
+        raise ValueError(msg)
+
+    attestation = {
+        "version": 1,
+        "verification_material": {
+            "certificate": certificate,
+            "transparency_entries": verification_material.get("tlogEntries", []),
+        },
+        "envelope": envelope,
+    }
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / f"{artifact_path.name}.slsa.attestation"
-    out_file.write_text(attestation.model_dump_json(), encoding="utf-8")
+    out_file.write_text(json.dumps(attestation, separators=(",", ":")), encoding="utf-8")
     return out_file
 
 

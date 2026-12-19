@@ -286,20 +286,32 @@ jobs:
           name: sbom-security-metadata
           path: attestations
 
-      - name: Verify GitHub SLSA provenance on every distribution artifact
+      - name: Verify GitHub SLSA provenance & PEP 740 attestations on every artifact
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          IDENTITY: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/build.yml@${{ github.ref }}
         run: |
           set -euo pipefail
           for artifact in dist/*.whl dist/*.tar.gz; do
-            echo "Verifying SLSA provenance for $(basename "$artifact")..."
+            name=$(basename "$artifact")
+            attestation="slsa-attestations/${name}.slsa.attestation"
+
+            echo "Verifying SLSA provenance for ${name}..."
             gh attestation verify "$artifact" --repo "$REPO"
-            if [ ! -f "slsa-attestations/$(basename "$artifact").slsa.attestation" ]; then
-              echo "❌ Error: Missing PEP 740 .slsa.attestation file for $(basename "$artifact")"
+
+            if [ ! -f "$attestation" ]; then
+              echo "❌ Error: Missing PEP 740 .slsa.attestation file for ${name}"
               exit 1
             fi
+
+            echo "Verifying PEP 740 attestation for ${name}..."
+            uv run --no-sync pypi-attestations verify attestation \
+              --identity "$IDENTITY" \
+              --attestation-file "$attestation" \
+              "$artifact"
           done
+
 
       - name: Twine check
         run: |
