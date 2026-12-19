@@ -306,11 +306,13 @@ jobs:
             fi
 
             echo "Verifying PEP 740 attestation for ${name}..."
+            ln -sf "$(realpath "$attestation")" "${artifact}.publish.attestation"
             uv run --no-sync pypi-attestations verify attestation \
               --identity "$IDENTITY" \
-              --attestation-file "$attestation" \
               "$artifact"
+            rm -f "${artifact}.publish.attestation"
           done
+
 
 
       - name: Twine check
