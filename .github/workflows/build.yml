@@ -239,29 +239,34 @@ jobs:
 
       - name: Convert wheel Sigstore bundles to PEP 740 format
         if: inputs.attest
-        shell: bash
+        shell: pwsh
         env:
           BUNDLE_311: ${{ steps.attest_311.outputs.bundle-path }}
           BUNDLE_312: ${{ steps.attest_312.outputs.bundle-path }}
           BUNDLE_313: ${{ steps.attest_313.outputs.bundle-path }}
           BUNDLE_314: ${{ steps.attest_314.outputs.bundle-path }}
         run: |
-          set -euo pipefail
           uv sync --frozen --only-group dev-misc --no-default-groups
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          PAIR_ARGS=()
-          for py in 311 312 313 314; do
-            var_name="BUNDLE_${py}"
-            bundle_path="${!var_name:-}"
-            if [ -n "$bundle_path" ]; then
-              whl_path=$(find wheelhouse -maxdepth 1 -name "*-cp${py}-*.whl" | head -n 1)
-              PAIR_ARGS+=(--pair "$whl_path" "$bundle_path")
-            fi
-          done
+          $pairArgs = @()
+          foreach ($py in @('311', '312', '313', '314')) {
+            $bundlePath = [Environment]::GetEnvironmentVariable("BUNDLE_$py")
+            if (-not [string]::IsNullOrEmpty($bundlePath)) {
+              $whl = Get-ChildItem -Path wheelhouse -Filter "*-cp$py-*.whl" | Select-Object -First 1
+              if (-not $whl) {
+                Write-Error "Missing wheel for cp$py"
+                exit 1
+              }
+              $pairArgs += @('--pair', $whl.FullName, $bundlePath)
+            }
+          }
 
-          uv run --no-sync python .github/scripts/convert_pep740.py \
-            --output-dir attestations \
-            "${PAIR_ARGS[@]}"
+          uv run --no-sync python .github/scripts/convert_pep740.py `
+            --output-dir attestations `
+            @pairArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 
       - name: Upload OS-specific wheels
         uses: actions/upload-artifact@v7.0.2
