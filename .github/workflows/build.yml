@@ -119,9 +119,8 @@ jobs:
           BUNDLE_PATH: ${{ steps.attest_sdist.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          uv sync --frozen --only-group dev-misc --no-default-groups
           SDIST_FILE=$(find dist -maxdepth 1 -name "*.tar.gz" | head -n 1)
-          uv run --no-sync python .github/scripts/convert_pep740.py \
+          uv run --no-project python .github/scripts/convert_pep740.py \
             --output-dir attestations \
             --pair "$SDIST_FILE" "$BUNDLE_PATH"
 
@@ -239,33 +238,32 @@ jobs:
 
       - name: Convert wheel Sigstore bundles to PEP 740 format
         if: inputs.attest
-        shell: pwsh
+        shell: bash
         env:
           BUNDLE_311: ${{ steps.attest_311.outputs.bundle-path }}
           BUNDLE_312: ${{ steps.attest_312.outputs.bundle-path }}
           BUNDLE_313: ${{ steps.attest_313.outputs.bundle-path }}
           BUNDLE_314: ${{ steps.attest_314.outputs.bundle-path }}
         run: |
-          uv sync --frozen --only-group dev-misc --no-default-groups
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $pairArgs = @()
-          foreach ($py in @('311', '312', '313', '314')) {
-            $bundlePath = [Environment]::GetEnvironmentVariable("BUNDLE_$py")
-            if (-not [string]::IsNullOrEmpty($bundlePath)) {
-              $whl = Get-ChildItem -Path wheelhouse -Filter "*-cp$py-*.whl" | Select-Object -First 1
-              if (-not $whl) {
-                Write-Error "Missing wheel for cp$py"
+          set -euo pipefail
+          pair_args=()
+          for py in 311 312 313 314; do
+            bundle_var="BUNDLE_${py}"
+            bundle_path="${!bundle_var:-}"
+            if [ -n "$bundle_path" ]; then
+              whl=$(find wheelhouse -maxdepth 1 -name "*-cp${py}-*.whl" | head -n 1)
+              if [ -z "$whl" ]; then
+                echo "❌ Error: Missing wheel for cp${py}"
                 exit 1
-              }
-              $pairArgs += @('--pair', $whl.FullName, $bundlePath)
-            }
-          }
+              fi
+              pair_args+=(--pair "$whl" "$bundle_path")
+            fi
+          done
 
-          uv run --no-sync python .github/scripts/convert_pep740.py `
-            --output-dir attestations `
-            @pairArgs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-project python .github/scripts/convert_pep740.py \
+            --output-dir attestations \
+            "${pair_args[@]}"
+
 
 
       - name: Upload OS-specific wheels
