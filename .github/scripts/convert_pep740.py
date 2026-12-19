@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 Contributors to the AdsorPy project.
 # SPDX-License-Identifier: MIT
 """Convert Sigstore JSON bundles into PEP 740 PyPI attestation files."""
+
 from __future__ import annotations
 
 import argparse
@@ -21,13 +22,15 @@ def convert_bundle(artifact_path: Path, bundle_path: Path, output_dir: Path) -> 
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     verification_material = bundle.get("verificationMaterial", {})
     certificate = verification_material.get("certificate", {}).get("rawBytes")
-    envelope = bundle.get("dsseEnvelope")
+    dsse_envelope = bundle.get("dsseEnvelope") or {}
+    statement = dsse_envelope.get("payload")
+    signatures = dsse_envelope.get("signatures") or []
 
     if not certificate:
         msg = f"Bundle missing signing certificate: {bundle_path}"
         raise ValueError(msg)
-    if not envelope:
-        msg = f"Bundle missing DSSE envelope: {bundle_path}"
+    if not statement or not signatures or not signatures[0].get("sig"):
+        msg = f"Bundle missing DSSE payload or signature: {bundle_path}"
         raise ValueError(msg)
 
     attestation = {
@@ -36,7 +39,10 @@ def convert_bundle(artifact_path: Path, bundle_path: Path, output_dir: Path) -> 
             "certificate": certificate,
             "transparency_entries": verification_material.get("tlogEntries", []),
         },
-        "envelope": envelope,
+        "envelope": {
+            "statement": statement,
+            "signature": signatures[0]["sig"],
+        },
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)

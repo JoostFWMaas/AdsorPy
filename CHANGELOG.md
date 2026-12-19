@@ -9,6 +9,15 @@ This format is based on [Keep a Changelog](http://keepachangelog.com/). This pro
 ### Fixed
 ### Removed
 
+## 1.4.1 - 2026-12-18
+### Added
+- Virtual buffers: molecules can now be larger/smaller until they are placed. After that, their size will be regular again.
+Example use: place molecules in the best positions first, then place molecules with a tiny overlap. TODO: compute fraction of covered area such that double covered area is not counted doubly.
+### Changed
+- The SLSA provenance is now proper, the build job is now its own reusable workflow, and the Python helper scripts are split into their own folder while being subject to strict linting as well.
+### Fixed
+### Removed
+
 ## 1.4.0 - 2026-12-09
 ### Added
 - SLSA provenance for PyPI upload.
