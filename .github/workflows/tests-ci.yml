@@ -171,7 +171,7 @@ jobs:
           .venv/bin/tox -e coverage
 
       - name: Upload final coverage reports to Codecov
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           token: ${{ secrets.GIST_SECRET }}
           files: coverage.xml

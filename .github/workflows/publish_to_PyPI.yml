@@ -638,7 +638,7 @@ jobs:
           path: release-assets/attestations
 
       - name: Create GitHub Release (immutable)
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.1
         with:
           files: |
             release-assets/SHA256SUMS
