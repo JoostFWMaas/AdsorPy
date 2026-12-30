@@ -143,7 +143,7 @@ test = [
 lint = [
     "mypy==2.5.0",
     "ruff==0.17.8",
-    "basedpyright==1.40.2",
+    "basedpyright==1.40.3",
     "tach==0.35.3",
     "slotscheck==0.21.0",
     "pyside6-stubs==6.7.3.0",
