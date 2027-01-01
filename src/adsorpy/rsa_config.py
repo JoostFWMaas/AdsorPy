@@ -1,4 +1,4 @@
-# Copyright (c) 2025-2026 Contributors to the AdsorPy project.
+# Copyright (c) 2025-2027 Contributors to the AdsorPy project.
 # SPDX-License-Identifier: MIT
 """Schema and validator for the RSA simulation configuration."""
 
